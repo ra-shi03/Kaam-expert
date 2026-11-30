@@ -13,6 +13,16 @@ const WALLET_TOPUP_PURPOSES = new Set(['WALLET_RECHARGE', 'WALLET_CLEARANCE'])
 export const initPayment = asyncHandler(async (req, res) => {
   const { amount, purpose, bookingId } = req.body
 
+  // Labour app online payments (wallet recharge) are set up but kept off while the
+  // Labour app is in App Store review. Set LABOUR_ONLINE_PAYMENTS_ENABLED=true to turn on.
+  if (req.user.role === USER_ROLES.LABOUR && process.env.LABOUR_ONLINE_PAYMENTS_ENABLED !== 'true') {
+    return sendError(res, {
+      message: 'Online payments are not available in the Labour app yet',
+      statusCode: HTTP_STATUS.FORBIDDEN,
+      code: 'ONLINE_PAYMENTS_DISABLED',
+    })
+  }
+
   if (purpose === 'BOOKING' && !bookingId) {
     return sendError(res, { message: 'bookingId is required for BOOKING purpose', statusCode: HTTP_STATUS.BAD_REQUEST })
   }
@@ -59,7 +69,8 @@ export const initPayment = asyncHandler(async (req, res) => {
     status: 'CREATED'
   })
 
-  return sendSuccess(res, { data: { order, paymentTransactionId: pTx._id } })
+  // keyId lets the app open checkout with the key that matches the server secret (live vs test)
+  return sendSuccess(res, { data: { order, keyId: process.env.RAZORPAY_KEY_ID, paymentTransactionId: pTx._id } })
 })
 
 export const verifyPayment = asyncHandler(async (req, res) => {

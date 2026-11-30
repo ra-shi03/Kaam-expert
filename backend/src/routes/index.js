@@ -11,9 +11,7 @@ import systemSettingRoutes from './systemSettingRoutes.js'
 import bookingRoutes from './bookingRoutes.js'
 import walletRoutes from './walletRoutes.js'
 import broadcastRoutes from './broadcastRoutes.js'
-// [DISABLED-RAZORPAY] — commented out for now; uncomment to re-enable
-// import paymentRoutes from './paymentRoutes.js'
-// [/DISABLED-RAZORPAY]
+import paymentRoutes from './paymentRoutes.js'
 import reviewRoutes from './reviewRoutes.js'
 // [DISABLED-SUBSCRIPTION] — commented out for now; uncomment to re-enable
 // import userSubscriptionRoutes from './userSubscriptionRoutes.js'
@@ -51,9 +49,7 @@ router.use('/workforce', workforceRoutes)
 router.use('/bookings', bookingRoutes)
 router.use('/wallets', walletRoutes)
 router.use('/broadcasts', broadcastRoutes)
-// [DISABLED-RAZORPAY] — commented out for now; uncomment to re-enable
-// router.use('/payments', paymentRoutes)
-// [/DISABLED-RAZORPAY]
+router.use('/payments', paymentRoutes)
 router.use('/reviews', reviewRoutes)
 router.use('/complaints', complaintRoutes)
 router.use('/banners', bannerRoutes)

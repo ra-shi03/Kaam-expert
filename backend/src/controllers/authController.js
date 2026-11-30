@@ -58,7 +58,7 @@ export const registerRequestOtp = asyncHandler(async (req, res) => {
       })
     }
   }
-  const { challengeId } = await createOtpChallenge(phone, 'register')
+  const { challengeId } = await createOtpChallenge(phone, 'register', { role })
   return sendSuccess(res, {
     message: 'OTP sent to your mobile number',
     data: { phone, role, challengeId },
@@ -181,7 +181,7 @@ export const loginRequestOtp = asyncHandler(async (req, res) => {
       code: 'USE_ADMIN_LOGIN',
     })
   }
-  const { challengeId } = await createOtpChallenge(phone, 'login')
+  const { challengeId } = await createOtpChallenge(phone, 'login', { role: user.role })
   return sendSuccess(res, {
     message: 'OTP sent to your mobile number',
     data: { phone, role: user.role, challengeId },
