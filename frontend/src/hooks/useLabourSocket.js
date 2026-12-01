@@ -8,6 +8,16 @@ const BACKEND_URL = (import.meta.env.VITE_API_URL || 'http://localhost:5005/api/
 let currentSocket = null
 let currentToken = null
 
+/** Shared socket for the current token (created on demand) — lets other hooks listen without a second connection */
+export function getLabourSocket(token) {
+  if (!token) return null
+  if (currentSocket && currentToken === token) return currentSocket
+  if (currentSocket) currentSocket.disconnect()
+  currentSocket = io(BACKEND_URL, { auth: { token }, transports: ['websocket'] })
+  currentToken = token
+  return currentSocket
+}
+
 export function useLabourSocket() {
   const { token } = useSelector((state) => state.auth)
   const [socketStatus, setSocketStatus] = useState('disconnected')
@@ -111,17 +121,16 @@ export function useLabourSocket() {
 
     window.addEventListener('focus', handleFocus)
     document.addEventListener('visibilitychange', handleVisibility)
-    const pollInterval = setInterval(loadPending, 6000)
 
     return () => {
       socket.off('connect', onConnect)
+      socket.off('connect', loadPending)
       socket.off('disconnect', onDisconnect)
       socket.off('connect_error', onConnectError)
       socket.off('BOOKING_RECEIVED', onBookingReceived)
       socket.off('BOOKING_EXPIRED', onBookingExpired)
       window.removeEventListener('focus', handleFocus)
       document.removeEventListener('visibilitychange', handleVisibility)
-      clearInterval(pollInterval)
       // Do not disconnect the socket here to avoid React Strict Mode closing it
     }
   }, [token])

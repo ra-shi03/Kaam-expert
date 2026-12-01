@@ -1,8 +1,11 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom'
+import { Link, NavLink, Navigate, useLocation, useNavigate } from 'react-router-dom'
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import { Bell, ChevronDown, LogOut, MapPin, Menu, Sparkles, X } from 'lucide-react'
 import { useAuth } from '../hooks/useAuth.js'
+import { useKycStatusSync } from '../hooks/useKycStatusSync.js'
+import { useReferralProgram } from '../hooks/useReferralProgram.js'
+import { useNotifications } from '../hooks/useNotifications.js'
 import {
   getAppNavigation,
   getAppShellTitle,
@@ -16,11 +19,52 @@ import { AppBottomNav } from '../components/app-ui/navigation/AppBottomNav.jsx'
 import { AppBadge } from '../components/app-ui/data-display/AppBadge.jsx'
 import { adminInitials } from '../lib/formatAdminLastLogin.js'
 import { readAppUserLocation } from '../lib/appUserLocationStorage.js'
+import { AutoLocationFetcher } from '../components/app/AutoLocationFetcher.jsx'
 import { AppUserLocationModal } from '../components/app/AppUserLocationModal.jsx'
 import { BOOT_ROUTES } from '../constants/bootFlow.js'
 import { APP_HOME_LOCATION, APP_HOME_PATH, hasBookingFlowQuery } from '../lib/bookingFlowNavigation.js'
 
+/** Labourers can only use the KYC and profile screens until an admin verifies their KYC */
+const KYC_LOCKED_ALLOWED_PATHS = ['/app/kyc', '/app/profile']
+
 export function AppShell() {
+  const { pathname } = useLocation()
+  const { user } = useAuth()
+  const { notice, dismissNotice } = useKycStatusSync(user)
+  const kycLocked = user?.role === USER_ROLES.LABOUR && user?.labourProfile?.kycStatus !== KYC_STATUS.VERIFIED
+  if (kycLocked && !KYC_LOCKED_ALLOWED_PATHS.includes(pathname.replace(/\/+$/, ''))) {
+    return <Navigate to="/app/kyc" replace />
+  }
+  return (
+    <>
+      <AutoLocationFetcher />
+      {notice ? (
+        <div className="fixed inset-x-0 top-0 z-[100] mx-auto max-w-md px-4 pt-3">
+          <div
+            role="status"
+            className={`flex items-start gap-3 rounded-2xl px-4 py-3 text-white shadow-xl ${notice.status === KYC_STATUS.VERIFIED ? 'bg-emerald-600' : notice.status === 'recharge' ? 'bg-amber-600' : 'bg-rose-600'}`}
+          >
+            <div className="min-w-0 flex-1">
+              <p className="text-sm font-extrabold">{notice.title}</p>
+              <p className="mt-0.5 text-xs font-medium opacity-95">{notice.body}</p>
+              {notice.href ? (
+                <Link to={notice.href} onClick={dismissNotice} className="mt-2 inline-block rounded-lg bg-white/20 px-3 py-1 text-xs font-bold">
+                  Recharge wallet
+                </Link>
+              ) : null}
+            </div>
+            <button type="button" onClick={dismissNotice} aria-label="Dismiss" className="shrink-0 text-lg leading-none">
+              ×
+            </button>
+          </div>
+        </div>
+      ) : null}
+      <AppShellContent kycLocked={kycLocked} />
+    </>
+  )
+}
+
+function AppShellContent({ kycLocked }) {
   const { pathname, search } = useLocation()
   const navigate = useNavigate()
   const { logout, user, isGuest } = useAuth()
@@ -28,11 +72,16 @@ export function AppShell() {
   const [locationModalOpen, setLocationModalOpen] = useState(false)
   const [appLocation, setAppLocation] = useState(() => readAppUserLocation())
   const headerRef = useRef(null)
+  const { unreadCount: inboxUnread } = useNotifications({ limit: 1 })
   const reduce = useReducedMotion()
 
-  const { headerTagline, bottomNav, drawerNav } = useMemo(() => getAppNavigation(user?.role), [user?.role])
+  const { showInApp: showReferral } = useReferralProgram()
+  const { headerTagline, bottomNav, drawerNav } = useMemo(() => {
+    const nav = getAppNavigation(user?.role)
+    return showReferral ? nav : { ...nav, drawerNav: nav.drawerNav.filter((item) => item.id !== 'refer') }
+  }, [user?.role, showReferral])
 
-  const isIndividualAppHome = (user?.role === USER_ROLES.CUSTOMER || user?.role === USER_ROLES.CONTRACTOR) && pathname === '/app'
+  const isIndividualAppHome = (!user?.role || user?.role === USER_ROLES.CUSTOMER || user?.role === USER_ROLES.CONTRACTOR) && pathname === '/app'
   const isLabourAppHome = user?.role === USER_ROLES.LABOUR && pathname === '/app'
   const isLabourNotifications = user?.role === USER_ROLES.LABOUR && pathname === '/app/notifications'
   const isLabourJobs = user?.role === USER_ROLES.LABOUR && pathname === '/app/jobs'
@@ -47,6 +96,8 @@ export function AppShell() {
     pathname === '/app/my-bookings' ||
     pathname === '/app/search' ||
     pathname === '/app/support' ||
+    pathname === '/app/refer' ||
+    pathname === '/app/inbox' ||
     pathname === '/app/profile' ||
     pathname === '/app/wallet' ||
     isLabourAppHome ||
@@ -324,10 +375,15 @@ export function AppShell() {
                 ) : (
                   <button
                     type="button"
-                    onClick={() => {
+                    onClick={async () => {
                       const role = user?.role
-                      logout()
-                      navigate(role === USER_ROLES.LABOUR ? '/labours/auth' : '/users/auth', { replace: true })
+                      const authGroup = role === USER_ROLES.LABOUR ? 'labours' : 'users'
+                      try {
+                        localStorage.setItem('lc_last_auth_group', authGroup)
+                      } catch {}
+                      setDrawerOpen(false)
+                      await logout()
+                      navigate(authGroup === 'labours' ? '/labours/auth' : '/users/auth', { replace: true })
                     }}
                     className="mt-2 flex w-full items-center justify-center gap-2 rounded-xl border border-rose-200/90 bg-rose-50 py-3 text-sm font-semibold text-rose-800 shadow-sm transition hover:bg-rose-50/90"
                   >
@@ -357,7 +413,7 @@ export function AppShell() {
         {!hideShellHeader ? (
           <header
             ref={headerRef}
-            className={`sticky top-0 z-30 hide-on-print ${isIndividualAppHome ? 'bg-transparent px-4 pb-1 pt-3' : 'px-3 pt-3'
+            className={`${isIndividualAppHome ? 'relative' : 'sticky top-0'} z-30 hide-on-print ${isIndividualAppHome ? 'bg-transparent px-4 pb-1 pt-2 sm:pt-3' : 'px-3 pt-2'
               }`}
           >
             {isIndividualAppHome ? (
@@ -391,11 +447,16 @@ export function AppShell() {
                   </div>
                 </button>
                 <Link
-                  to="/app/support"
-                  className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white/15 text-white transition active:scale-95 hover:bg-white/25"
-                  aria-label="Support and notifications"
+                  to="/app/inbox"
+                  className="relative flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white/15 text-white transition active:scale-95 hover:bg-white/25"
+                  aria-label={inboxUnread > 0 ? `Notifications, ${inboxUnread} unread` : 'Notifications'}
                 >
                   <Bell className="h-5 w-5" aria-hidden />
+                  {inboxUnread > 0 ? (
+                    <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-500 px-1 text-[9px] font-black text-white ring-2 ring-[#001a38]">
+                      {inboxUnread > 9 ? '9+' : inboxUnread}
+                    </span>
+                  ) : null}
                 </Link>
                 <Link
                   to="/app/profile"
@@ -443,17 +504,17 @@ export function AppShell() {
 
         <main
           className={`relative z-10 flex-1 px-4 pb-32 ${hideShellHeader
-            ? 'pt-[max(0.5rem,env(safe-area-inset-top,0px))]'
+            ? 'pt-2'
             : isIndividualAppHome
               ? 'pt-0'
-              : 'pt-4'
+              : 'pt-2'
             }`}
         >
           <AppPageTransition />
         </main>
       </div>
 
-      <AppBottomNav items={bottomNav} />
+      {kycLocked ? null : <AppBottomNav items={bottomNav} />}
 
       {isIndividualAppHome ? (
         <AppUserLocationModal

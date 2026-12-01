@@ -3,13 +3,41 @@ import { Booking } from '../models/Booking.js'
 import { BroadcastLog } from '../models/BroadcastLog.js'
 import { SystemSetting } from '../models/SystemSetting.js'
 import { getRoadDistances } from '../utils/googleMapsDistance.js'
-import { UserSubscription } from '../models/UserSubscription.js'
+// [DISABLED-SUBSCRIPTION] — commented out for now; uncomment to re-enable
+// import { UserSubscription } from '../models/UserSubscription.js'
+// [/DISABLED-SUBSCRIPTION]
 import { Review } from '../models/Review.js'
 import { sendNotificationToUser } from '../utils/pushNotificationHelper.js'
+import { notifyBookingAccepted, notifyBookingFailed } from './notificationService.js'
 import { emitToUser, getIo } from '../socket.js'
 import { LabourService } from '../models/LabourService.js'
+import { Wallet } from '../models/Wallet.js'
+import { getCashWalletSettings, perLabourCashCut, summarizeWallet } from './walletService.js'
+import { formatTime12, calculateEndTime } from '../utils/dateHelper.js'
 
 // Track active broadcast timeouts (shared with cron for orphan recovery)
+const RECHARGE_NOTICE_COOLDOWN_MS = 10 * 60 * 1000
+const lastRechargeNotice = new Map()
+
+/** Tells labourers who missed a cash booking because of their wallet how to get cash jobs (throttled per labourer) */
+function notifyRechargeRequired(lowBalance, fee, required) {
+  const now = Date.now()
+  for (const { labor, balance } of lowBalance) {
+    const key = String(labor._id)
+    if (now - (lastRechargeNotice.get(key) || 0) < RECHARGE_NOTICE_COOLDOWN_MS) continue
+    lastRechargeNotice.set(key, now)
+    const shortfall = Math.max(1, Math.ceil(required - balance))
+    const title = 'Recharge your wallet to receive cash bookings'
+    const body = `A cash booking nearby needs a wallet balance of at least ₹${Math.ceil(required)} (platform fee ₹${fee}). Recharge ₹${shortfall} or more to start receiving cash job requests.`
+    try {
+      emitToUser(labor._id, 'CASH_WALLET_RECHARGE_REQUIRED', { title, body, shortfall, required: Math.ceil(required), balance })
+      sendNotificationToUser(labor._id, { title, body, data: { type: 'wallet_recharge_required', url: `/app/wallet?recharge=${shortfall}` } })
+    } catch (err) {
+      console.warn('[BROADCAST] recharge notice failed:', err.message || err)
+    }
+  }
+}
+
 export const activeBroadcastTimeouts = new Set()
 
 
@@ -49,6 +77,7 @@ export async function startBroadcastCycle(bookingId) {
     import('../socket.js').then(({ emitToUser }) => {
       emitToUser(booking.userId, 'BOOKING_FAILED', { bookingId, reason: 'Invalid location' })
     }).catch(err => console.error(err))
+    notifyBookingFailed(booking, 'Invalid location')
     return
   }
 
@@ -72,7 +101,8 @@ export async function startBroadcastCycle(bookingId) {
   const busyLabourIds = busyBookings.map(b => b.acceptedLabourId)
 
   const andClauses = [
-    { _id: { $nin: busyLabourIds } },
+    // skip labourers busy on another job, and anyone who already rejected this booking (re-broadcast)
+    { _id: { $nin: [...busyLabourIds, ...(booking.rejectedBy || [])] } },
     { role: { $in: ['labour', 'contractor'] } },
     { 'labourProfile.availabilityStatus': { $nin: ['busy', 'offline'] } },
   ]
@@ -92,23 +122,12 @@ export async function startBroadcastCycle(bookingId) {
   })
 
   // KYC filter
-  if (process.env.NODE_ENV !== 'production') {
-    andClauses.push({
-      $or: [
-        { 'labourProfile.kycStatus': { $in: ['verified', 'pending', null] } },
-        { 'labourProfile.kycStatus': { $exists: false } },
-        { 'contractorProfile.kycStatus': { $in: ['verified', 'pending', null] } },
-        { 'contractorProfile.kycStatus': { $exists: false } }
-      ]
-    })
-  } else {
-    andClauses.push({
-      $or: [
-        { role: 'labour', 'labourProfile.kycStatus': 'verified' },
-        { role: 'contractor', 'contractorProfile.kycStatus': 'verified' }
-      ]
-    })
-  }
+  andClauses.push({
+    $or: [
+      { role: 'labour', 'labourProfile.kycStatus': 'verified' },
+      { role: 'contractor', 'contractorProfile.kycStatus': 'verified' }
+    ]
+  })
 
   // Service / Subcategory skill filter:
   if (booking.contractorInfo && booking.contractorInfo.services && booking.contractorInfo.services.length > 0) {
@@ -190,54 +209,81 @@ export async function startBroadcastCycle(bookingId) {
     return
   }
 
-  // Wallet Eligibility Filter removed as per request
-  const walletEligible = potentialLaborers
-
-  // 3b. Subscription Eligibility Filter
-  const isSubEnabled = settings?.isUserSubscriptionEnabled ?? false
-  let subEligible = []
-  const activeSubsMap = {} // Store to increment bookingsReceived later
-
-  if (!isSubEnabled) {
-    console.log(`[BROADCAST] Subscription check disabled in master_config. All ${walletEligible.length} labourers eligible.`)
-    subEligible = walletEligible
-  } else {
-    const today = new Date().toISOString().split('T')[0]
-    console.log(`[BROADCAST-DEBUG] Wallet eligible labourers count: ${walletEligible.length}`)
-
-    for (const labor of walletEligible) {
-      const trialEnds = labor.labourProfile?.trialEndsAt
-      const now = new Date()
-      
-      console.log(`[BROADCAST-DEBUG] Checking labour ${labor._id} | trialEndsAt: ${trialEnds} | now: ${now}`)
-      if (trialEnds && now <= new Date(trialEnds)) {
-        subEligible.push(labor) // Free trial
-        console.log(`[BROADCAST-DEBUG] Labour ${labor._id} eligible via free trial`)
-        continue
-      }
-
-      const activeSub = await UserSubscription.findOne({
-        labour: labor._id,
-        date: { $lte: today },
-        endDate: { $gte: today },
-        status: 'active'
+  // Cash bookings only reach labourers whose wallet already covers the platform fee.
+  // Online bookings are never filtered here. Labourers who are skipped are told to recharge.
+  let walletEligible = potentialLaborers
+  if (booking.paymentMethod === 'CASH') {
+    const cashSettings = await getCashWalletSettings()
+    if (cashSettings.isEnabled) {
+      const fee = perLabourCashCut(booking)
+      const required = fee + (cashSettings.minBalance || 0)
+      const wallets = await Wallet.find({ userId: { $in: potentialLaborers.map((l) => l._id) } }).lean()
+      const walletByUser = new Map(wallets.map((w) => [String(w.userId), w]))
+      const lowBalance = []
+      walletEligible = potentialLaborers.filter((labor) => {
+        const { balance } = summarizeWallet(walletByUser.get(String(labor._id)))
+        if (balance >= required) return true
+        lowBalance.push({ labor, balance })
+        return false
       })
-      
-      if (activeSub) {
-        console.log(`[BROADCAST-DEBUG] Labour ${labor._id} eligible via active subscription ${activeSub._id}`)
-        subEligible.push(labor)
-        activeSubsMap[labor._id] = activeSub
-      } else {
-        console.log(`[BROADCAST-DEBUG] Labour ${labor._id} NOT eligible. No active sub for today (${today}).`)
+      console.log(`[BROADCAST] Cash booking ${booking._id}: ${walletEligible.length} eligible, ${lowBalance.length} skipped for low wallet (needs ₹${required})`)
+      notifyRechargeRequired(lowBalance, fee, required)
+      if (walletEligible.length === 0) {
+        await markBookingFailed(booking, 'No laborers in area')
+        return
       }
     }
   }
 
-  if (subEligible.length === 0) {
-    console.log(`[BROADCAST-DEBUG] Booking ${booking._id} failed: No eligible laborers found (Subscription)`)
-    await markBookingFailed(booking, 'No eligible laborers found (Subscription)')
-    return
-  }
+  // [DISABLED-SUBSCRIPTION] — commented out for now; uncomment to re-enable
+  // // 3b. Subscription Eligibility Filter
+  // const isSubEnabled = settings?.isUserSubscriptionEnabled ?? false
+  // let subEligible = []
+  // const activeSubsMap = {} // Store to increment bookingsReceived later
+
+  // if (!isSubEnabled) {
+  //   console.log(`[BROADCAST] Subscription check disabled in master_config. All ${walletEligible.length} labourers eligible.`)
+  //   subEligible = walletEligible
+  // } else {
+  //   const today = new Date().toISOString().split('T')[0]
+  //   console.log(`[BROADCAST-DEBUG] Wallet eligible labourers count: ${walletEligible.length}`)
+
+  //   for (const labor of walletEligible) {
+  //     const trialEnds = labor.labourProfile?.trialEndsAt
+  //     const now = new Date()
+      
+  //     console.log(`[BROADCAST-DEBUG] Checking labour ${labor._id} | trialEndsAt: ${trialEnds} | now: ${now}`)
+  //     if (trialEnds && now <= new Date(trialEnds)) {
+  //       subEligible.push(labor) // Free trial
+  //       console.log(`[BROADCAST-DEBUG] Labour ${labor._id} eligible via free trial`)
+  //       continue
+  //     }
+
+  //     const activeSub = await UserSubscription.findOne({
+  //       labour: labor._id,
+  //       date: { $lte: today },
+  //       endDate: { $gte: today },
+  //       status: 'active'
+  //     })
+      
+  //     if (activeSub) {
+  //       console.log(`[BROADCAST-DEBUG] Labour ${labor._id} eligible via active subscription ${activeSub._id}`)
+  //       subEligible.push(labor)
+  //       activeSubsMap[labor._id] = activeSub
+  //     } else {
+  //       console.log(`[BROADCAST-DEBUG] Labour ${labor._id} NOT eligible. No active sub for today (${today}).`)
+  //     }
+  //   }
+  // }
+
+  // if (subEligible.length === 0) {
+  //   console.log(`[BROADCAST-DEBUG] Booking ${booking._id} failed: No eligible laborers found (Subscription)`)
+  //   await markBookingFailed(booking, 'No eligible laborers found (Subscription)')
+  //   return
+  // }
+  // [/DISABLED-SUBSCRIPTION]
+  const subEligible = walletEligible // subscription eligibility filter is disabled (see DISABLED-SUBSCRIPTION above)
+  const activeSubsMap = {}
 
   // 4. Precise Distance Filter (Google Maps)
   const destinations = subEligible.map(l => ({
@@ -351,6 +397,48 @@ export async function startBroadcastCycle(bookingId) {
     })
   }
 
+  const totalDurationMins = booking.durationMinutes
+    || (booking.hours ? Math.round(booking.hours * 60) : 60)
+
+  let broadcastStartTime = booking.timeSlot
+  if (!broadcastStartTime) {
+    if (booking.type === 'SCHEDULED' && booking.scheduledAt) {
+      broadcastStartTime = new Date(booking.scheduledAt).toLocaleTimeString('en-IN', {
+        timeZone: 'Asia/Kolkata',
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: true,
+      })
+    } else {
+      const createdDate = booking.createdAt ? new Date(booking.createdAt) : new Date()
+      const instantStr = createdDate.toLocaleTimeString('en-IN', {
+        timeZone: 'Asia/Kolkata',
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: true,
+      })
+      broadcastStartTime = `ASAP (${instantStr})`
+    }
+  }
+
+  let cleanStartTime = booking.timeSlot
+  if (!cleanStartTime) {
+    const refDate = (booking.type === 'SCHEDULED' && booking.scheduledAt)
+      ? new Date(booking.scheduledAt)
+      : (booking.createdAt ? new Date(booking.createdAt) : new Date())
+    cleanStartTime = refDate.toLocaleTimeString('en-IN', {
+      timeZone: 'Asia/Kolkata',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: true,
+    })
+  }
+
+  const broadcastEndTime = booking.endTime || calculateEndTime(cleanStartTime, totalDurationMins)
+  const broadcastTimeRange = broadcastStartTime && broadcastEndTime
+    ? `${broadcastStartTime} – ${broadcastEndTime}`
+    : (broadcastStartTime || 'Earliest available')
+
   const laborUpdates = []
 
   for (const labor of eligibleLaborers) {
@@ -378,11 +466,13 @@ export async function startBroadcastCycle(bookingId) {
         })
         .map(s => {
           const sId = String(s.serviceId)
-          const labourShare = Math.round((s.price || 0) * bookingHours * 0.90)
+          const unitSlotPrice = s.slotPrice || Math.round((s.price || 0) * bookingHours)
+          const labourShare = Math.round(unitSlotPrice * 0.90)
           return {
             serviceId: sId,
             name: serviceNameMap[sId] || 'Service',
             pricePerHour: s.price || 0,
+            slotPrice: unitSlotPrice,
             estimatedEarnings: labourShare,
             openSlots: openSlotsMap[sId] || 0
           }
@@ -395,11 +485,14 @@ export async function startBroadcastCycle(bookingId) {
             .filter(s => openSlotsMap[String(s.serviceId)] > 0)
             .map(s => {
               const sId = String(s.serviceId)
+              const unitSlotPrice = s.slotPrice || Math.round((s.price || 0) * bookingHours)
+              const labourShare = Math.round(unitSlotPrice * 0.90)
               return {
                 serviceId: sId,
                 name: serviceNameMap[sId] || 'Service',
                 pricePerHour: s.price || 0,
-                estimatedEarnings: Math.round((s.price || 0) * bookingHours * 0.90),
+                slotPrice: unitSlotPrice,
+                estimatedEarnings: labourShare,
                 openSlots: openSlotsMap[sId] || 0
               }
             })
@@ -417,8 +510,11 @@ export async function startBroadcastCycle(bookingId) {
         requiresServiceSelection: servicesPayload.length > 1,
         date: booking.scheduledAt || booking.createdAt,
         scheduledAt: booking.scheduledAt,
-        time: booking.timeSlot || 'Earliest available',
-        timeSlot: booking.timeSlot || 'Earliest available',
+        time: broadcastTimeRange,
+        timeSlot: booking.timeSlot || broadcastStartTime,
+        startTime: broadcastStartTime,
+        endTime: broadcastEndTime,
+        timeRange: broadcastTimeRange,
         duration: displayDuration,
         durationMinutes: booking.durationMinutes,
         selectedSlotLabel: booking.selectedSlotLabel || displayDuration,
@@ -466,8 +562,11 @@ export async function startBroadcastCycle(bookingId) {
         requiresServiceSelection: false,
         date: booking.scheduledAt || booking.createdAt,
         scheduledAt: booking.scheduledAt,
-        time: booking.timeSlot || 'Earliest available',
-        timeSlot: booking.timeSlot || 'Earliest available',
+        time: broadcastTimeRange,
+        timeSlot: booking.timeSlot || broadcastStartTime,
+        startTime: broadcastStartTime,
+        endTime: broadcastEndTime,
+        timeRange: broadcastTimeRange,
         duration: displayDuration,
         durationMinutes: booking.durationMinutes,
         selectedSlotLabel: booking.selectedSlotLabel || displayDuration,
@@ -477,6 +576,9 @@ export async function startBroadcastCycle(bookingId) {
         approximateDistance: labor.approximateDistance,
         estimatedEarnings: singleShare,
         laborShare: singleShare,
+        paymentMethod: booking.paymentMethod,
+        // Cash jobs: the customer pays the worker directly and this fee is deducted from the worker's wallet
+        cashPlatformFee: booking.paymentMethod === 'CASH' ? perLabourCashCut(booking) : 0,
         timeoutMs: timeoutMs
       }
 
@@ -505,11 +607,13 @@ export async function startBroadcastCycle(bookingId) {
       })
     }
 
-    const sub = activeSubsMap[labor._id]
-    if (sub) {
-      sub.bookingsReceived += 1
-      sub.save().catch(err => console.error('Failed to increment bookingsReceived', err))
-    }
+    // [DISABLED-SUBSCRIPTION] — commented out for now; uncomment to re-enable
+    // const sub = activeSubsMap[labor._id]
+    // if (sub) {
+    //   sub.bookingsReceived += 1
+    //   sub.save().catch(err => console.error('Failed to increment bookingsReceived', err))
+    // }
+    // [/DISABLED-SUBSCRIPTION]
 
     laborUpdates.push(
       User.findByIdAndUpdate(labor._id, {
@@ -537,6 +641,7 @@ export async function startBroadcastCycle(bookingId) {
           console.log(`[BROADCAST] Booking ${booking._id} EXPIRED with partial acceptance (${currentBooking.acceptedLabourIds.length}/${currentBooking.quantity || 1}).`)
           
           emitToUser(currentBooking.userId, 'BOOKING_ACCEPTED', { bookingId: currentBooking._id, partial: true, acceptedCount: currentBooking.acceptedLabourIds.length })
+          notifyBookingAccepted(currentBooking, { partial: true, acceptedCount: currentBooking.acceptedLabourIds.length })
           
           const io = getIo()
           if (io) io.emit('BOOKING_EXPIRED', { bookingId: currentBooking._id })
@@ -547,6 +652,7 @@ export async function startBroadcastCycle(bookingId) {
           
           // Notify customer
           emitToUser(currentBooking.userId, 'BOOKING_FAILED', { bookingId: currentBooking._id, reason: 'Expired' })
+          notifyBookingFailed(currentBooking, 'Expired')
           
           // Notify laborers that it expired
           eligibleLaborers.forEach(labor => {
@@ -563,11 +669,12 @@ export async function startBroadcastCycle(bookingId) {
 
 }
 
-async function markBookingFailed(booking, reason) {
+export async function markBookingFailed(booking, reason) {
   booking.status = 'FAILED'
   await booking.save()
   console.log(`Booking ${booking._id} FAILED: ${reason}`)
   import('../socket.js').then(({ emitToUser }) => {
     emitToUser(booking.userId, 'BOOKING_FAILED', { bookingId: booking._id, reason })
   }).catch(err => console.error(err))
+  notifyBookingFailed(booking, reason)
 }

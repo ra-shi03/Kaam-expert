@@ -83,10 +83,60 @@ const systemSettingSchema = new mongoose.Schema(
     dailySubscriptionPrice: { type: Number, default: 19 },
     freeTrialDays: { type: Number, default: 3 },
     freeTrialMessage: { type: String, default: 'Welcome! Enjoy your free trial period.' },
+    /** Shown to labourers on the KYC screen while their video KYC is waiting for review */
+    kycReviewMessage: { type: String, default: 'Usually reviewed within 1–2 business days.', maxlength: 300 },
+    /** Company details shown on the public Privacy / Terms / Support pages */
+    companyInfo: {
+      brandName: { type: String, default: 'Kaam Expert', trim: true, maxlength: 120 },
+      legalName: { type: String, default: 'Kaam Expert', trim: true, maxlength: 160 },
+      cin: { type: String, default: 'U70200MP2024PTC070197', trim: true, maxlength: 40 },
+      address: {
+        type: String,
+        default: 'EWS C 47 Housing Board Colony, Sehore, Madhya Pradesh, 466001, India',
+        trim: true,
+        maxlength: 400,
+      },
+      phone: { type: String, default: '6267752613', trim: true, maxlength: 20 },
+      email: { type: String, default: 'kaamexpertnew@gmail.com', trim: true, maxlength: 120 },
+      website: { type: String, default: 'https://kaamexpert.in', trim: true, maxlength: 160 },
+      supportHours: { type: String, default: 'Monday to Saturday, 9:00 AM – 7:00 PM', trim: true, maxlength: 160 },
+    },
     subscriptionStartHour: { type: Number, default: 8 },  // 8 AM
     subscriptionEndHour: { type: Number, default: 20 },   // 8 PM
     maxHourDiscountPercentage: { type: Number, default: 10 },
     isUserSubscriptionEnabled: { type: Boolean, default: false },
+    /**
+     * Refer & earn program. Rewards (INR) are credited to both wallets.
+     * rewardTrigger: SIGNUP → credit immediately on registration;
+     *                FIRST_COMPLETED_JOB → credit when the new user's first booking/job completes.
+     * showInApp: whether the Refer & earn screen and its entry points are visible in the user/labour app.
+     */
+    referral: {
+      isEnabled: { type: Boolean, default: true },
+      showInApp: { type: Boolean, default: true },
+      referrerReward: { type: Number, min: 0, default: 50 },
+      refereeReward: { type: Number, min: 0, default: 25 },
+      rewardTrigger: {
+        type: String,
+        enum: ['SIGNUP', 'FIRST_COMPLETED_JOB'],
+        default: 'FIRST_COMPLETED_JOB',
+      },
+    },
+    /**
+     * Rapido-style prepaid cash rule for individual labour.
+     * When enabled, a labourer can only accept a CASH booking if their wallet balance covers that job's
+     * platform fee (+ minBalance). The fee is deducted from the wallet once the customer pays cash.
+     */
+    cashWallet: {
+      isEnabled: { type: Boolean, default: true },
+      minBalance: { type: Number, min: 0, default: 0 },
+      minRecharge: { type: Number, min: 1, default: 100 },
+      maxRecharge: { type: Number, min: 1, default: 10000 },
+    },
+    bonus: {
+      /** Upper limit for a single admin bonus (₹) */
+      maxAmount: { type: Number, min: 1, default: 10000 },
+    },
     branding: {
       logoUrl: { type: String, default: null },
       faviconUrl: { type: String, default: null },

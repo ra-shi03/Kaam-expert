@@ -11,6 +11,7 @@ import { Allocation } from '../models/Allocation.js'
 import { emitToUser } from '../socket.js'
 import { asyncHandler } from '../utils/asyncHandler.js'
 import { HTTP_STATUS, sendError, sendSuccess } from '../utils/apiResponse.js'
+import { qualifyReferralsInBackground } from '../services/referralService.js'
 
 import { User } from '../models/User.js'
 
@@ -572,14 +573,19 @@ export const mockPayRequest = asyncHandler(async (req, res) => {
   
   await Assignment.updateMany({ requestId: request._id }, { status: 'COMPLETED' });
 
-  if (request.sourceType === 'contractor') {
-    const { UserSubscription } = await import('../models/UserSubscription.js');
-    const activeSub = await UserSubscription.findOne({ user: request.clientId, status: 'active' });
-    if (activeSub) {
-      activeSub.bookingsUsed += 1;
-      await activeSub.save();
-    }
-  }
+  const workerIds = await Assignment.distinct('labourId', { requestId: request._id });
+  qualifyReferralsInBackground(request.clientId, ...workerIds);
+
+  // [DISABLED-SUBSCRIPTION] — commented out for now; uncomment to re-enable
+  // if (request.sourceType === 'contractor') {
+  //   const { UserSubscription } = await import('../models/UserSubscription.js');
+  //   const activeSub = await UserSubscription.findOne({ user: request.clientId, status: 'active' });
+  //   if (activeSub) {
+  //     activeSub.bookingsUsed += 1;
+  //     await activeSub.save();
+  //   }
+  // }
+  // [/DISABLED-SUBSCRIPTION]
 
   sendSuccess(res, { message: 'Payment simulated successfully' });
 });

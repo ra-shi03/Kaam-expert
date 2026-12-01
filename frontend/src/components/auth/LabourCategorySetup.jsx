@@ -345,23 +345,28 @@ export function LabourCategorySetup({ variant = 'app', onComplete }) {
       return
     }
 
+    // Only send services that are currently listed; ids left over in the saved profile
+    // (deleted or malformed) would fail the server's ID validation.
     const servicesPayload = []
-    for (const [id] of selected.entries()) {
-      let subcategoryId = id
-      for (const group of tradeGroups) {
-        for (const cat of group.categories || []) {
-          if (String(cat._id) === id) {
-            if (cat.subcategoryId) subcategoryId = String(cat.subcategoryId)
-          }
-        }
+    const sent = new Set()
+    for (const group of tradeGroups) {
+      for (const cat of group.categories || []) {
+        const id = String(cat._id)
+        if (!selected.has(id) || sent.has(id) || !/^[a-f\d]{24}$/i.test(id)) continue
+        sent.add(id)
+        servicesPayload.push({
+          serviceId: id,
+          subcategoryId: cat.subcategoryId ? String(cat.subcategoryId) : id,
+          minPrice: 0,
+          maxPrice: 0,
+        })
       }
+    }
 
-      servicesPayload.push({
-        serviceId: id,
-        subcategoryId: subcategoryId,
-        minPrice: 0,
-        maxPrice: 0,
-      })
+    if (servicesPayload.length === 0) {
+      setError('Your earlier selection is no longer available. Please pick your work types again.')
+      setSelected(new Map())
+      return
     }
 
     setSaving(true)
@@ -612,7 +617,10 @@ export function LabourCategorySetup({ variant = 'app', onComplete }) {
       )}
 
       {/* Sticky Bottom Actions */}
-      <div className="fixed bottom-0 left-0 right-0 z-20 border-t border-slate-200/80 bg-white/95 px-4 pt-3 shadow-[0_-12px_40px_-12px_rgba(15,23,42,0.12)] backdrop-blur-xl pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+      <div
+        className="fixed bottom-0 left-0 right-0 z-20 border-t border-slate-200/80 bg-white/95 px-4 pt-3 shadow-[0_-12px_40px_-12px_rgba(15,23,42,0.12)] backdrop-blur-xl pb-[max(0.75rem,env(safe-area-inset-bottom))]"
+        data-hide-on-keyboard="true"
+      >
         <div className="mx-auto w-full max-w-lg">
           {error ? <p className="mb-2 text-center text-xs font-semibold text-rose-700">{error}</p> : null}
 

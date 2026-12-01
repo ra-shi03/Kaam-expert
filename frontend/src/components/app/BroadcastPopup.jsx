@@ -1,12 +1,23 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
-import { AlertCircle, Calendar, Check, Clock, IndianRupee, Loader2, MapPin, X, Zap } from 'lucide-react'
+import { AlertCircle, Banknote, Calendar, Check, Clock, IndianRupee, Loader2, MapPin, Wallet, X, Zap } from 'lucide-react'
 import { useSelector } from 'react-redux'
 import { broadcastsApi } from '../../api/broadcastsApi.js'
 import { ApiError } from '../../api/http.js'
 import { useSocket } from '../../context/SocketContext.jsx'
 import { USER_ROLES } from '../../constants/userRoles.js'
+import { playBroadcastSoundOnce, startBroadcastSound, stopBroadcastSound } from '../../lib/notificationSound.js'
+import { showBroadcastNotification, clearBroadcastNotification } from '../../lib/broadcastNotification.js'
+import { registerFCMToken } from '../../services/pushNotificationService.js'
+
+/** 240 -> "4 Hours", 90 -> "1.5 Hours", 45 -> "45 Minutes" */
+function formatTotalHours(minutes) {
+  const mins = Number(minutes)
+  if (mins < 60) return `${mins} Minutes`
+  const hours = +(mins / 60).toFixed(1)
+  return `${hours} ${hours === 1 ? 'Hour' : 'Hours'}`
+}
 
 export function BroadcastPopup() {
   const socket = useSocket()
@@ -15,26 +26,74 @@ export function BroadcastPopup() {
   const user = useSelector((s) => s.auth.user)
   const timerRef = useRef(null)
   const lastFetchRef = useRef(0)
+  const socketRef = useRef(socket)
+  useEffect(() => {
+    socketRef.current = socket
+  }, [socket])
+  const initialTimeoutRef = useRef(30)
+  // Offers this worker already rejected / let expire / accepted: never show them again
+  const [dismissed] = useState(() => {
+    try { return new Set(JSON.parse(sessionStorage.getItem('kaam_dismissed_broadcasts') || '[]')) } catch { return new Set() }
+  })
+  const markDismissed = useCallback((bookingId) => {
+    if (!bookingId) return
+    dismissed.add(String(bookingId))
+    try { sessionStorage.setItem('kaam_dismissed_broadcasts', JSON.stringify([...dismissed].slice(-100))) } catch { /* storage unavailable */ }
+  }, [dismissed])
 
   const [incoming, setIncoming] = useState(null)
   const [timeLeft, setTimeLeft] = useState(30)
   const [responding, setResponding] = useState(false)
   const [error, setError] = useState('')
   const [selectedServiceId, setSelectedServiceId] = useState(null)
+  /** { bookingId, amount } when the server refused the accept because the wallet can't cover the fee / dues */
+  const [rechargePrompt, setRechargePrompt] = useState(null)
 
   // Only render for labour and contractor users
   const isWorkerOrContractor = user?.role === USER_ROLES.LABOUR || user?.role === 'labour' || user?.role === USER_ROLES.CONTRACTOR || user?.role === 'contractor'
+
+  // Push setup for workers: browsers (iOS especially) only show the permission prompt from a user gesture,
+  // so ask on the first tap/key press. Also re-sync the token if permission was already granted.
+  useEffect(() => {
+    if (!isWorkerOrContractor || typeof Notification === 'undefined') return undefined
+    const register = (force) => registerFCMToken(force).catch((e) => console.warn('Push registration failed', e))
+
+    if (Notification.permission === 'granted') {
+      if (!localStorage.getItem('fcm_token_web')) register(true)
+      return undefined
+    }
+    if (Notification.permission === 'denied') return undefined
+
+    const events = ['pointerdown', 'touchend', 'click', 'keydown']
+    const onGesture = () => {
+      events.forEach((e) => window.removeEventListener(e, onGesture))
+      register(true)
+    }
+    events.forEach((e) => window.addEventListener(e, onGesture, { passive: true }))
+    return () => events.forEach((e) => window.removeEventListener(e, onGesture))
+  }, [isWorkerOrContractor])
+
+  // A push arrived while this tab was open but hidden: the service worker can't play audio, so ring here
+  useEffect(() => {
+    if (!isWorkerOrContractor || !('serviceWorker' in navigator)) return undefined
+    const onMessage = (event) => {
+      if (event.data?.type === 'PLAY_BROADCAST_SOUND') playBroadcastSoundOnce()
+    }
+    navigator.serviceWorker.addEventListener('message', onMessage)
+    return () => navigator.serviceWorker.removeEventListener('message', onMessage)
+  }, [isWorkerOrContractor])
 
   // Listen for broadcast events
   useEffect(() => {
     if (!socket || !isWorkerOrContractor) return
 
     const handleBroadcast = (data) => {
-      console.log('--- BOOKING_RECEIVED EVENT ---', data);
+      if (dismissed.has(String(data.bookingId))) return
       const isSched = data.type === 'SCHEDULED' && (data.scheduledAt || data.date)
       const timeout = isSched
         ? Math.max(30, Math.floor((new Date(data.scheduledAt || data.date).getTime() - Date.now()) / 1000))
         : Math.floor((data.timeoutMs || 30000) / 1000)
+      initialTimeoutRef.current = timeout
       setIncoming(data)
       setTimeLeft(timeout)
       setError('')
@@ -44,6 +103,7 @@ export function BroadcastPopup() {
 
     socket.on('BOOKING_RECEIVED', handleBroadcast)
     const handleExpired = (data) => {
+      markDismissed(data.bookingId)
       setIncoming((prev) => (prev?.bookingId === data.bookingId ? null : prev))
     }
     socket.on('BOOKING_EXPIRED', handleExpired)
@@ -52,7 +112,24 @@ export function BroadcastPopup() {
       socket.off('BOOKING_RECEIVED', handleBroadcast)
       socket.off('BOOKING_EXPIRED', handleExpired)
     }
-  }, [socket, isWorkerOrContractor])
+  }, [socket, isWorkerOrContractor, markDismissed, dismissed])
+
+  // Play /broadcast.mp3 on loop while a job offer is showing; stops when answered, expired or dismissed
+  const incomingBookingId = incoming?.bookingId
+  const incomingRef = useRef(null)
+  useEffect(() => {
+    incomingRef.current = incoming
+  }, [incoming])
+  useEffect(() => {
+    if (!incomingBookingId) return undefined
+    startBroadcastSound()
+    // Also raise a system notification (shows when the tab is hidden / the phone is locked)
+    showBroadcastNotification(incomingRef.current)
+    return () => {
+      stopBroadcastSound()
+      clearBroadcastNotification(incomingBookingId)
+    }
+  }, [incomingBookingId])
 
   // Fetch pending broadcasts on mount, tab focus/visibility, and interval polling (throttled to 25s)
   useEffect(() => {
@@ -61,7 +138,7 @@ export function BroadcastPopup() {
     const fetchPending = () => {
       lastFetchRef.current = Date.now()
       broadcastsApi.getPendingBroadcasts().then((res) => {
-        const offers = res.data?.offers || []
+        const offers = (res.data?.offers || []).filter((o) => !dismissed.has(String(o.bookingId)))
         if (offers.length > 0) {
           const offer = offers[0]
           const isSched = offer.type === 'SCHEDULED' && (offer.scheduledAt || offer.date)
@@ -70,6 +147,7 @@ export function BroadcastPopup() {
             : Math.floor((offer.timeoutMs || 30000) / 1000)
           setIncoming((prev) => {
             if (prev?.bookingId === offer.bookingId) return prev
+            initialTimeoutRef.current = timeout
             setTimeLeft(timeout)
             return offer
           })
@@ -93,14 +171,21 @@ export function BroadcastPopup() {
 
     window.addEventListener('focus', handleFocus)
     document.addEventListener('visibilitychange', handleVisibility)
-    const timer = setInterval(fetchPending, 6000)
+    // Offers arrive over the socket; polling is only a slow fallback for when it is down
+    const timer = setInterval(() => {
+      if (document.visibilityState === 'visible' && !socketRef.current?.connected) fetchPending()
+    }, 30000)
+    const onSocketConnect = () => fetchPending()
+    socket?.on('connect', onSocketConnect)
 
     return () => {
       window.removeEventListener('focus', handleFocus)
       document.removeEventListener('visibilitychange', handleVisibility)
       clearInterval(timer)
+      socket?.off('connect', onSocketConnect)
     }
-  }, [isWorkerOrContractor])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isWorkerOrContractor, socket])
 
   // Countdown timer
   useEffect(() => {
@@ -112,6 +197,7 @@ export function BroadcastPopup() {
           clearInterval(timerRef.current)
           // For INSTANT bookings: auto-reject so subsequent workers in queue can receive it.
           // For SCHEDULED bookings: DO NOT reject on backend; dismiss popup while leaving offer alive in liveOffers.
+          if (incoming?.bookingId) markDismissed(incoming.bookingId)
           if (incoming?.type !== 'SCHEDULED' && incoming?.bookingId) {
             broadcastsApi.rejectBroadcast(incoming.bookingId).catch(() => {})
           }
@@ -125,7 +211,7 @@ export function BroadcastPopup() {
     return () => {
       if (timerRef.current) clearInterval(timerRef.current)
     }
-  }, [incoming])
+  }, [incoming, markDismissed])
 
   const handleAccept = useCallback(async () => {
     if (!incoming) return
@@ -138,28 +224,41 @@ export function BroadcastPopup() {
 
     setResponding(true)
     setError('')
+    setRechargePrompt(null)
     try {
       const payload = selectedServiceId ? { serviceId: selectedServiceId } : {}
       await broadcastsApi.acceptBroadcast(incoming.bookingId, payload)
       if (timerRef.current) clearInterval(timerRef.current)
       const bookingId = incoming.bookingId
+      markDismissed(bookingId)
       setIncoming(null)
       navigate(`/app/active-job/${bookingId}`)
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Failed to accept')
+      if (err instanceof ApiError && ['LOW_WALLET_BALANCE', 'DUES_LIMIT_REACHED'].includes(err.code)) {
+        setRechargePrompt({ bookingId: incoming.bookingId, amount: Math.max(1, Math.ceil(err.data?.shortfall || 0)) })
+      }
       setResponding(false)
     }
-  }, [incoming, navigate, selectedServiceId])
+  }, [incoming, navigate, selectedServiceId, markDismissed])
+
+  // Hide the offer (without rejecting it) and go recharge — scheduled offers stay in the pending list
+  const handleGoRecharge = useCallback(() => {
+    if (timerRef.current) clearInterval(timerRef.current)
+    const amount = rechargePrompt?.amount || 0
+    setIncoming(null)
+    setRechargePrompt(null)
+    setError('')
+    navigate(`/app/wallet?recharge=${amount}`)
+  }, [navigate, rechargePrompt])
 
   const handleReject = useCallback(async () => {
     if (!incoming) return
     setResponding(true)
+    // Remember it before the network call so an in-flight poll can't pop the same offer back up
+    markDismissed(incoming.bookingId)
     try {
-      // Only notify backend of explicit rejection for INSTANT bookings.
-      // For SCHEDULED bookings, worker dismissing the popup leaves the opportunity open.
-      if (incoming.type !== 'SCHEDULED') {
-        await broadcastsApi.rejectBroadcast(incoming.bookingId)
-      }
+      await broadcastsApi.rejectBroadcast(incoming.bookingId)
     } catch {
       /* ignore */
     } finally {
@@ -167,7 +266,7 @@ export function BroadcastPopup() {
       setIncoming(null)
       setResponding(false)
     }
-  }, [incoming])
+  }, [incoming, markDismissed])
 
   if (!isWorkerOrContractor) return null
 
@@ -197,11 +296,11 @@ export function BroadcastPopup() {
           >
             {/* Timer Bar */}
             <div className="relative h-1.5 overflow-hidden rounded-t-3xl bg-slate-100">
-              <motion.div
-                initial={{ width: '100%' }}
-                animate={{ width: '0%' }}
-                transition={{ duration: Math.max(1, timeLeft), ease: 'linear' }}
-                className="absolute inset-y-0 left-0 bg-gradient-to-r from-brand to-blue-400"
+              <div
+                className="h-full bg-gradient-to-r from-brand to-blue-400 transition-[width] duration-1000 ease-linear"
+                style={{
+                  width: `${Math.max(0, Math.min(100, (timeLeft / (initialTimeoutRef.current || 30)) * 100))}%`,
+                }}
               />
             </div>
 
@@ -303,11 +402,36 @@ export function BroadcastPopup() {
                     }
                   </span>
                 </div>
-                {(incoming.date || incoming.time) && (
+                {incoming.paymentMethod ? (
                   <div className="flex items-center justify-between text-sm">
-                    <span className="text-slate-500">Schedule</span>
+                    <span className="text-slate-500">Payment</span>
+                    {incoming.paymentMethod === 'CASH' ? (
+                      <span className="flex items-center gap-1 font-bold text-amber-800">
+                        <Banknote className="h-3.5 w-3.5" aria-hidden />
+                        Cash{incoming.cashPlatformFee > 0 ? ` · ₹${incoming.cashPlatformFee} fee from wallet` : ''}
+                      </span>
+                    ) : (
+                      <span className="font-bold text-slate-800">Online</span>
+                    )}
+                  </div>
+                ) : null}
+                {incoming.type === 'SCHEDULED' && incoming.date && (
+                  <div className="flex items-center justify-between text-sm">
+                    <span className="text-slate-500">Date</span>
                     <span className="font-bold text-slate-800">
-                      {incoming.date ? new Date(incoming.date).toLocaleDateString() : ''} {incoming.time ? `at ${incoming.time}` : ''}
+                      {new Date(incoming.date).toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' })}
+                    </span>
+                  </div>
+                )}
+                {(incoming.timeRange || incoming.startTime || incoming.time) && (
+                  <div className="flex items-center justify-between text-sm">
+                    <span className="text-slate-500">Timing</span>
+                    <span className="font-bold text-slate-800 text-right">
+                      {incoming.durationMinutes > 0
+                        ? formatTotalHours(incoming.durationMinutes)
+                        : incoming.timeRange
+                        ? incoming.timeRange
+                        : (incoming.startTime && incoming.endTime ? `${incoming.startTime} – ${incoming.endTime}` : incoming.time)}
                     </span>
                   </div>
                 )}
@@ -356,6 +480,16 @@ export function BroadcastPopup() {
                 <p className="mt-2 flex items-center gap-1 rounded-lg bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700">
                   <AlertCircle className="h-3.5 w-3.5 shrink-0" /> {error}
                 </p>
+              )}
+              {rechargePrompt && rechargePrompt.bookingId === incoming.bookingId && (
+                <button
+                  type="button"
+                  onClick={handleGoRecharge}
+                  className="mt-2 flex w-full items-center justify-center gap-2 rounded-2xl bg-amber-500 px-4 py-3 text-sm font-extrabold text-white shadow-lg shadow-amber-500/25 transition hover:bg-amber-600 active:scale-[0.97]"
+                >
+                  <Wallet className="h-4 w-4" aria-hidden />
+                  Recharge ₹{rechargePrompt.amount} to accept
+                </button>
               )}
 
               {/* Actions */}

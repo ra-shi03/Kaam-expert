@@ -49,6 +49,7 @@ export function restrictTo(...roles) {
         code: 'UNAUTHORIZED',
       })
     }
+
     
     if (!lowerRoles.includes(String(req.user.role).toLowerCase())) {
       return sendError(res, {

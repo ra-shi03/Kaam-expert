@@ -5,6 +5,14 @@ export const adminSettingsApi = {
     return apiRequest('/admin/settings', { method: 'GET' })
   },
 
+  updateKycReviewMessage: (kycReviewMessage) => {
+    return apiRequest('/admin/settings/kyc-review-message', { method: 'PATCH', body: { kycReviewMessage } })
+  },
+
+  updateCompanyInfo: (payload) => {
+    return apiRequest('/admin/settings/company-info', { method: 'PATCH', body: payload })
+  },
+
   getCommissionFeeAmounts: () => {
     return apiRequest('/admin/commission-fee', { method: 'GET' })
   },
@@ -75,6 +83,28 @@ export const adminSettingsApi = {
 
   updatePaymentModes: (payload) => {
     return apiRequest('/admin/settings/payment-modes', {
+      method: 'PATCH',
+      body: payload,
+    })
+  },
+
+  /** Rapido-style prepaid rule for labour cash jobs: { isEnabled, minBalance, minRecharge, maxRecharge } */
+  updateCashWalletSettings: (payload) => {
+    return apiRequest('/admin/settings/cash-wallet', {
+      method: 'PATCH',
+      body: payload,
+    })
+  },
+
+  updateBonusSettings: (payload) => {
+    return apiRequest('/admin/settings/bonus', {
+      method: 'PATCH',
+      body: payload,
+    })
+  },
+
+  updateReferralSettings: (payload) => {
+    return apiRequest('/admin/settings/referral', {
       method: 'PATCH',
       body: payload,
     })

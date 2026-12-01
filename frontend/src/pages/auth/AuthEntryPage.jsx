@@ -1,10 +1,12 @@
-import { useEffect, useRef, useState } from 'react'
-import { Link, useLocation, useNavigate } from 'react-router-dom'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom'
+import { AppRouteLoader } from '../../components/app/AppRouteLoader.jsx'
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import {
   ArrowLeft,
   Building2,
   ClipboardList,
+  Gift,
   HardHat,
   Home,
   Phone,
@@ -20,8 +22,15 @@ import { ROLE_LABELS, USER_ROLES } from '../../constants/userRoles.js'
 import { getRoleHomePath } from '../../lib/roleHomePath.js'
 import { requestLoginOtp, requestRegisterOtp, verifyLogin, verifyRegister } from '../../api/authApi.js'
 import { useAuth } from '../../hooks/useAuth.js'
+import { useReferralProgram } from '../../hooks/useReferralProgram.js'
 import { useBranding } from '../../context/BrandingContext.jsx'
 import { ApiError } from '../../api/http.js'
+import {
+  clearPendingReferralCode,
+  normalizeReferralCode,
+  readPendingReferralCode,
+  savePendingReferralCode,
+} from '../../lib/referralStorage.js'
 
 const ROLE_OPTIONS = [
   {
@@ -45,13 +54,6 @@ function isValidIndianMobile(digits) {
   return digits.length === 10 && /^[6-9]\d{9}$/.test(digits)
 }
 
-const OTP_BYPASS_HINT = import.meta.env.VITE_OTP_BYPASS_HINT === 'true'
-
-function demoOtpFromPhone(digits) {
-  if (!digits || digits.length < 6) return null
-  return digits.slice(-6)
-}
-
 function FeedbackBanner({ variant, children }) {
   if (!children) return null
   const styles =
@@ -65,9 +67,14 @@ function FeedbackBanner({ variant, children }) {
   )
 }
 
-function AuthField({ label, hint, children }) {
+function AuthField({ label, hint, children, className = '', scrollBlock, ...props }) {
   return (
-    <div>
+    <div
+      data-auth-field
+      data-scroll-block={scrollBlock}
+      className={`scroll-mt-4 ${className}`}
+      {...props}
+    >
       <div className="mb-1.5 flex items-baseline justify-between gap-2">
         <label className="text-[11px] font-bold uppercase tracking-wide text-slate-500">{label}</label>
         {hint}
@@ -80,7 +87,17 @@ function AuthField({ label, hint, children }) {
 const inputClass =
   'w-full rounded-full border border-slate-100 bg-slate-50 px-5 py-3 text-[15px] font-medium text-slate-900 outline-none transition focus:border-brand/30 focus:ring-2 focus:ring-brand/20 placeholder:text-slate-400'
 
+/** Already-logged-in users never see the login form; they go straight to their home. */
 export function AuthEntryPage({ authGroup = 'users' }) {
+  const { token, realUser, loading } = useAuth()
+  if (loading) return <AppRouteLoader />
+  if (token && realUser?.role) {
+    return <Navigate to={getRoleHomePath(realUser.role)} replace />
+  }
+  return <AuthEntryForm authGroup={authGroup} />
+}
+
+function AuthEntryForm({ authGroup = 'users' }) {
   const navigate = useNavigate()
   const location = useLocation()
   const { applySession } = useAuth()
@@ -88,24 +105,74 @@ export function AuthEntryPage({ authGroup = 'users' }) {
   const reduce = useReducedMotion()
   const otpInputRefs = useRef([])
 
-  const [mode, setMode] = useState('login')
+  // Referral code from an invite link (?ref=CODE) or one remembered from the /r/:code landing page
+  const [invitedCode] = useState(() => {
+    const fromQuery = normalizeReferralCode(new URLSearchParams(location.search).get('ref'))
+    if (fromQuery) savePendingReferralCode(fromQuery)
+    return fromQuery || readPendingReferralCode()
+  })
+  const [referralCode, setReferralCode] = useState(invitedCode)
+  const referralProgram = useReferralProgram()
+  const showReferralField = Boolean(invitedCode) || (referralProgram.showInApp && referralProgram.isEnabled)
+
+  const [mode, setMode] = useState(invitedCode ? 'register' : 'login')
   const [step, setStep] = useState('form')
+
+  const DRAFT_KEY = `lc_auth_draft_${authGroup}`
+  const savedDraft = useMemo(() => {
+    try {
+      const raw = sessionStorage.getItem(DRAFT_KEY)
+      return raw ? JSON.parse(raw) : {}
+    } catch {
+      return {}
+    }
+  }, [DRAFT_KEY])
+
   const allowedRoles = authGroup === 'labours' ? [USER_ROLES.LABOUR] : [USER_ROLES.CUSTOMER, USER_ROLES.CONTRACTOR]
-  const [role, setRole] = useState(location.state?.defaultRole && allowedRoles.includes(location.state.defaultRole) ? location.state.defaultRole : allowedRoles[0])
-  const [phone, setPhone] = useState('')
-  const [fullName, setFullName] = useState('')
-  const [companyName, setCompanyName] = useState('')
-  const [businessName, setBusinessName] = useState('')
-  const [gstNumber, setGstNumber] = useState('')
+  const [role, setRole] = useState(
+    location.state?.defaultRole && allowedRoles.includes(location.state.defaultRole)
+      ? location.state.defaultRole
+      : (savedDraft.role && allowedRoles.includes(savedDraft.role) ? savedDraft.role : allowedRoles[0])
+  )
+  const [phone, setPhone] = useState(savedDraft.phone || '')
+  const [fullName, setFullName] = useState(savedDraft.fullName || '')
+  const [companyName, setCompanyName] = useState(savedDraft.companyName || '')
+  const [businessName, setBusinessName] = useState(savedDraft.businessName || '')
+  const [gstNumber, setGstNumber] = useState(savedDraft.gstNumber || '')
   const [otpCells, setOtpCells] = useState(() => Array(6).fill(''))
   const [challengeId, setChallengeId] = useState(null)
   const [busy, setBusy] = useState(false)
   const [banner, setBanner] = useState(null)
-  const [termsAccepted, setTermsAccepted] = useState(false)
+  const [termsAccepted, setTermsAccepted] = useState(Boolean(savedDraft.termsAccepted))
+  const [resendTimer, setResendTimer] = useState(0)
+
+  useEffect(() => {
+    try {
+      sessionStorage.setItem(
+        DRAFT_KEY,
+        JSON.stringify({ mode, role, phone, fullName, companyName, businessName, gstNumber, termsAccepted })
+      )
+    } catch {
+      /* ignore */
+    }
+  }, [DRAFT_KEY, mode, role, phone, fullName, companyName, businessName, gstNumber, termsAccepted])
 
   const p = isValidIndianMobile(phone) ? phone : null
   const code = otpCells.join('')
   const phoneComplete = phone.length === 10
+
+  const scrollToFieldTop = useCallback((el) => {
+    if (!el) return
+    const target = el.closest?.('[data-auth-field]') || el
+    const scrollContainer = document.getElementById('root') || document.documentElement
+    const currentScroll = scrollContainer === document.documentElement ? window.scrollY : scrollContainer.scrollTop
+    const targetTop = Math.max(0, currentScroll + target.getBoundingClientRect().top - 16)
+    if (scrollContainer.scrollTo) {
+      scrollContainer.scrollTo({ top: targetTop, behavior: 'smooth' })
+    } else {
+      target.scrollIntoView({ block: 'start', behavior: 'smooth' })
+    }
+  }, [])
 
   function clearOtpError() {
     setBanner((b) => (b?.variant === 'error' ? null : b))
@@ -125,14 +192,14 @@ export function AuthEntryPage({ authGroup = 'users' }) {
     clearOtpError()
     const nextEmpty = cells.findIndex((c) => c === '')
     queueMicrotask(() => {
-      otpInputRefs.current[nextEmpty === -1 ? 5 : nextEmpty]?.focus()
+      otpInputRefs.current[nextEmpty === -1 ? 5 : nextEmpty]?.focus({ preventScroll: true })
     })
   }
 
   useEffect(() => {
     if (step !== 'otp') return
     queueMicrotask(() => {
-      otpInputRefs.current[0]?.focus()
+      otpInputRefs.current[0]?.focus({ preventScroll: true })
     })
   }, [step])
 
@@ -147,7 +214,16 @@ export function AuthEntryPage({ authGroup = 'users' }) {
     setChallengeId(null)
     setBanner(null)
     setOtpCells(Array(6).fill(''))
+    setResendTimer(0)
   }
+
+  useEffect(() => {
+    if (step !== 'otp' || resendTimer <= 0) return
+    const id = setInterval(() => {
+      setResendTimer((prev) => Math.max(0, prev - 1))
+    }, 1000)
+    return () => clearInterval(id)
+  }, [step, resendTimer])
 
   function switchMode(next) {
     setMode(next)
@@ -180,21 +256,49 @@ export function AuthEntryPage({ authGroup = 'users' }) {
           phone: p,
           role,
           fullName: fullName.trim() || undefined,
+          referralCode: referralCode || undefined,
         })
         setChallengeId(res.data?.challengeId ?? null)
       }
       setOtpCells(Array(6).fill(''))
+      setResendTimer(30)
       setStep('otp')
-      setBanner({
-        variant: 'success',
-        message: OTP_BYPASS_HINT && p
-          ? `Demo OTP: enter the last 6 digits of ${p} (${demoOtpFromPhone(p)}).`
-          : 'OTP sent. Check SMS — in development it may appear in the server terminal.',
-      })
+      setBanner(null)
     } catch (e) {
       setBanner({
         variant: 'error',
         message: e instanceof ApiError ? e.message : 'Could not send OTP. Try again.',
+      })
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function handleResendOtp() {
+    if (resendTimer > 0 || busy) return
+    setBanner(null)
+    setBusy(true)
+    try {
+      if (mode === 'login') {
+        const res = await requestLoginOtp({ phone: p, authGroup })
+        setChallengeId(res.data?.challengeId ?? null)
+      } else {
+        const res = await requestRegisterOtp({
+          phone: p,
+          role,
+          fullName: fullName.trim() || undefined,
+          referralCode: referralCode || undefined,
+        })
+        setChallengeId(res.data?.challengeId ?? null)
+      }
+      setOtpCells(Array(6).fill(''))
+      setResendTimer(30)
+      setBanner({ variant: 'info', message: 'A new OTP has been sent to your mobile number.' })
+      otpInputRefs.current[0]?.focus({ preventScroll: true })
+    } catch (e) {
+      setBanner({
+        variant: 'error',
+        message: e instanceof ApiError ? e.message : 'Could not resend OTP. Try again.',
       })
     } finally {
       setBusy(false)
@@ -221,6 +325,8 @@ export function AuthEntryPage({ authGroup = 'users' }) {
       if (mode === 'login') {
         const res = await verifyLogin({ phone: p, code, challengeId })
         const { token, user } = res.data
+        clearPendingReferralCode()
+        try { sessionStorage.removeItem(DRAFT_KEY) } catch {}
         applySession(token, user)
         signedInUser = user
       } else {
@@ -235,12 +341,22 @@ export function AuthEntryPage({ authGroup = 'users' }) {
           code,
           challengeId,
           fullName: fullName.trim(),
+          referralCode: referralCode || undefined,
         }
         const res = await verifyRegister(body)
         const { token, user } = res.data
+        clearPendingReferralCode()
+        try { sessionStorage.removeItem(DRAFT_KEY) } catch {}
         applySession(token, user)
         signedInUser = user
       }
+
+      try {
+        localStorage.setItem(
+          'lc_last_auth_group',
+          signedInUser.role === USER_ROLES.LABOUR ? 'labours' : 'users',
+        )
+      } catch {}
 
         let returnPath = location.state?.from || getRoleHomePath(signedInUser.role)
         if (mode === 'register' && (signedInUser.role === USER_ROLES.CUSTOMER || signedInUser.role === USER_ROLES.CONTRACTOR)) {
@@ -284,7 +400,8 @@ export function AuthEntryPage({ authGroup = 'users' }) {
   }
 
   return (
-    <div className="fixed inset-0 flex flex-col bg-white selection:bg-brand/20 overflow-hidden overscroll-none touch-none">
+    <div className="relative min-h-full w-full overflow-x-hidden bg-white selection:bg-brand/20 [-webkit-overflow-scrolling:touch]">
+      <div className="flex min-h-full flex-col">
       {/* Top Header Section with Wave */}
       <div className="relative flex flex-col pt-10 pb-10 text-white bg-linear-to-b from-brand to-brand-bright shrink-0">
         {/* Wave SVG */}
@@ -311,8 +428,8 @@ export function AuthEntryPage({ authGroup = 'users' }) {
       </div>
 
       {/* Bottom Form Section */}
-      <div className="flex-1 bg-white px-6 pb-4 overflow-y-auto overscroll-contain touch-pan-y">
-        <div className="mx-auto max-w-lg h-full flex flex-col">
+      <div className="flex-1 bg-white px-6 pb-8">
+        <div className="mx-auto max-w-lg flex flex-col">
 
 
         {step === 'form' ? (
@@ -425,6 +542,19 @@ export function AuthEntryPage({ authGroup = 'users' }) {
                       onKeyDown={(e) => {
                         const allowed = ['Backspace', 'Delete', 'Tab', 'ArrowLeft', 'ArrowRight', 'Home', 'End']
                         if (allowed.includes(e.key)) return
+                        if (e.key === 'Enter') {
+                          e.preventDefault()
+                          if (mode === 'register') {
+                            const nameEl = document.getElementById('auth-fullname')
+                            if (nameEl) {
+                              nameEl.focus()
+                              scrollToFieldTop(nameEl)
+                            }
+                          } else {
+                            void handleSendOtp()
+                          }
+                          return
+                        }
                         if (e.ctrlKey || e.metaKey) return
                         if (!/^\d$/.test(e.key)) e.preventDefault()
                       }}
@@ -434,22 +564,82 @@ export function AuthEntryPage({ authGroup = 'users' }) {
 
                 {mode === 'register' ? (
                   <>
-                    <AuthField label="Full name">
+                    <AuthField label="Full name" scrollBlock="start">
                       <input
+                        id="auth-fullname"
                         type="text"
+                        data-scroll-block="start"
                         className={inputClass}
                         value={fullName}
-                        onChange={(e) => setFullName(e.target.value)}
+                        onFocus={(e) => scrollToFieldTop(e.target)}
+                        onChange={(e) => {
+                          setFullName(e.target.value)
+                          scrollToFieldTop(e.target)
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault()
+                            const refEl = document.getElementById('auth-referral-code')
+                            if (refEl) {
+                              refEl.focus()
+                              scrollToFieldTop(refEl)
+                            } else {
+                              void handleSendOtp()
+                            }
+                          }
+                        }}
                         placeholder="As on your ID"
                         autoComplete="name"
                       />
                     </AuthField>
+                    {showReferralField ? (
+                    <AuthField
+                      label="Referral code (optional)"
+                      scrollBlock="start"
+                      hint={
+                        invitedCode && referralCode === invitedCode ? (
+                          <span className="inline-flex items-center gap-1 text-xs font-bold text-brand">
+                            <Gift className="h-3.5 w-3.5" aria-hidden />
+                            From your invite
+                          </span>
+                        ) : null
+                      }
+                    >
+                      <input
+                        id="auth-referral-code"
+                        type="text"
+                        data-scroll-block="start"
+                        className={`${inputClass} font-mono uppercase tracking-widest`}
+                        value={referralCode}
+                        onFocus={(e) => scrollToFieldTop(e.target)}
+                        onChange={(e) => {
+                          setReferralCode(normalizeReferralCode(e.target.value))
+                          if (banner?.variant === 'error') setBanner(null)
+                          scrollToFieldTop(e.target)
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault()
+                            void handleSendOtp()
+                          }
+                        }}
+                        placeholder="e.g. RAHU7K3MX"
+                        autoComplete="off"
+                        autoCapitalize="characters"
+                        spellCheck={false}
+                      />
+                    </AuthField>
+                    ) : null}
                   </>
                 ) : null}
               </div>
 
               {mode === 'login' ? null : (
-                <div className="mt-4 mb-2 flex items-center px-1">
+                <div
+                  data-auth-field
+                  data-scroll-block="start"
+                  className="mt-4 mb-2 flex items-center px-1 scroll-mt-4"
+                >
                   <label className="flex items-start gap-2.5 text-[13px] font-medium text-slate-500 cursor-pointer">
                     <input 
                       type="checkbox" 
@@ -459,9 +649,10 @@ export function AuthEntryPage({ authGroup = 'users' }) {
                         setTermsAccepted(e.target.checked)
                         if (e.target.checked && banner?.variant === 'error') setBanner(null)
                       }}
+                      onFocus={(e) => scrollToFieldTop(e.target)}
                     />
                     <span>
-                      I agree to the <a href="#" onClick={(e) => e.preventDefault()} className="font-bold text-brand hover:underline">Terms of Service</a> and <a href="#" onClick={(e) => e.preventDefault()} className="font-bold text-brand hover:underline">Privacy Policy</a>
+                      I agree to the <Link to={`/${authGroup}/terms-and-conditions`} className="font-bold text-brand hover:underline">Terms &amp; Conditions</Link> and <Link to={`/${authGroup}/privacy-policy`} className="font-bold text-brand hover:underline">Privacy Policy</Link>
                     </span>
                   </label>
                 </div>
@@ -498,11 +689,6 @@ export function AuthEntryPage({ authGroup = 'users' }) {
                   Code sent to{' '}
                   <span className="font-bold tabular-nums text-slate-900">+91 {phone}</span>
                 </p>
-                {OTP_BYPASS_HINT && p ? (
-                  <p className="mt-2 rounded-xl border border-brand/20 bg-brand/5 px-3 py-2 text-xs font-semibold text-brand">
-                    Demo: OTP is the last 6 digits of your number ({demoOtpFromPhone(p)}).
-                  </p>
-                ) : null}
                 <p className="mt-4 mb-3 text-[11px] font-bold uppercase tracking-wide text-slate-500">Enter OTP</p>
                 <div className="flex gap-2" onPaste={handleOtpPaste}>
                   {otpCells.map((digit, i) => (
@@ -526,7 +712,7 @@ export function AuthEntryPage({ authGroup = 'users' }) {
                           next[i] = d
                           setOtpCells(next)
                           clearOtpError()
-                          if (i < 5) otpInputRefs.current[i + 1]?.focus()
+                          if (i < 5) otpInputRefs.current[i + 1]?.focus({ preventScroll: true })
                         } else {
                           next[i] = ''
                           setOtpCells(next)
@@ -551,18 +737,18 @@ export function AuthEntryPage({ authGroup = 'users' }) {
                             next[i - 1] = ''
                             setOtpCells(next)
                             clearOtpError()
-                            otpInputRefs.current[i - 1]?.focus()
+                            otpInputRefs.current[i - 1]?.focus({ preventScroll: true })
                           }
                           return
                         }
                         if (e.key === 'ArrowLeft' && i > 0) {
                           e.preventDefault()
-                          otpInputRefs.current[i - 1]?.focus()
+                          otpInputRefs.current[i - 1]?.focus({ preventScroll: true })
                           return
                         }
                         if (e.key === 'ArrowRight' && i < 5) {
                           e.preventDefault()
-                          otpInputRefs.current[i + 1]?.focus()
+                          otpInputRefs.current[i + 1]?.focus({ preventScroll: true })
                           return
                         }
                         if (e.ctrlKey || e.metaKey) return
@@ -570,6 +756,24 @@ export function AuthEntryPage({ authGroup = 'users' }) {
                       }}
                     />
                   ))}
+                </div>
+
+                <div className="mt-4 flex items-center justify-between border-t border-slate-100 pt-3 text-[13px]">
+                  <span className="text-slate-500 font-medium">Didn't receive code?</span>
+                  {resendTimer > 0 ? (
+                    <span className="font-semibold text-slate-400 tabular-nums">
+                      Resend in <span className="font-bold text-slate-700">{resendTimer}s</span>
+                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void handleResendOtp()}
+                      className="font-bold text-brand hover:underline disabled:opacity-50"
+                    >
+                      Resend OTP
+                    </button>
+                  )}
                 </div>
               </GlassPanel>
 
@@ -594,8 +798,10 @@ export function AuthEntryPage({ authGroup = 'users' }) {
           )}
         </AnimatePresence>
 
+
         </div>
       </div>
+    </div>
     </div>
   )
 }

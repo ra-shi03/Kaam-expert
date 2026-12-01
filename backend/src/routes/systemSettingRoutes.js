@@ -16,6 +16,8 @@ router.get('/public', async (req, res) => {
     let cfg = await SystemSetting.findOne({ configKey: 'master_config' })
     const timeSlots = cfg?.timeSlots || ['08:00 AM', '10:00 AM', '12:00 PM', '02:00 PM', '04:00 PM', '06:00 PM']
     const freeTrialMessage = cfg?.freeTrialMessage || 'Welcome! Enjoy your free trial period.'
+    const kycReviewMessage = cfg?.kycReviewMessage ?? 'Usually reviewed within 1–2 business days.'
+    const companyInfo = cfg?.companyInfo ? cfg.companyInfo.toObject?.() ?? cfg.companyInfo : new SystemSetting().companyInfo.toObject()
     const paymentModes = cfg?.paymentModes || { cashEnabled: true, onlineEnabled: true }
     const branding = cfg?.branding || { logoUrl: null, faviconUrl: null }
     const workingHoursPerDay = cfg?.workingHoursPerDay || 8
@@ -23,8 +25,13 @@ router.get('/public', async (req, res) => {
     const durationOptions = (cfg?.durationOptions || [])
       .filter((d) => d.isActive)
       .sort((a, b) => a.minutes - b.minutes)
+    // Lets the app hide Refer & earn entry points without an authenticated call
+    const referral = {
+      isEnabled: cfg?.referral?.isEnabled ?? true,
+      showInApp: cfg?.referral?.showInApp ?? true,
+    }
     return sendSuccess(res, {
-      data: { timeSlots, freeTrialMessage, paymentModes, branding, workingHoursPerDay, durationOptions },
+      data: { timeSlots, freeTrialMessage, kycReviewMessage, companyInfo, paymentModes, branding, workingHoursPerDay, durationOptions, referral },
     })
   } catch (e) {
     res.status(500).json({ success: false, message: 'Could not load public settings' })
@@ -107,6 +114,29 @@ router.patch(
 )
 
 router.patch(
+  '/kyc-review-message',
+  [body('kycReviewMessage').isString().trim().isLength({ max: 300 }).withMessage('Message must be 300 characters or less')],
+  validateRequest,
+  settings.updateKycReviewMessage,
+)
+
+router.patch(
+  '/company-info',
+  [
+    body('brandName').optional().isString().trim().isLength({ min: 1, max: 120 }),
+    body('legalName').optional().isString().trim().isLength({ min: 1, max: 160 }),
+    body('cin').optional().isString().trim().isLength({ max: 40 }),
+    body('address').optional().isString().trim().isLength({ min: 1, max: 400 }),
+    body('phone').optional().isString().trim().isLength({ min: 5, max: 20 }),
+    body('email').optional().isEmail().withMessage('Enter a valid email address'),
+    body('website').optional().isString().trim().isLength({ max: 160 }),
+    body('supportHours').optional().isString().trim().isLength({ max: 160 }),
+  ],
+  validateRequest,
+  settings.updateCompanyInfo,
+)
+
+router.patch(
   '/dynamic-subscription',
   [
     body('dailySubscriptionPrice').optional().isNumeric(),
@@ -136,6 +166,38 @@ router.patch(
   ],
   validateRequest,
   settings.updatePaymentModes,
+)
+
+router.patch(
+  '/referral',
+  [
+    body('isEnabled').optional().isBoolean(),
+    body('showInApp').optional().isBoolean(),
+    body('referrerReward').optional().isFloat({ min: 0, max: 100000 }).withMessage('referrerReward must be 0–100000'),
+    body('refereeReward').optional().isFloat({ min: 0, max: 100000 }).withMessage('refereeReward must be 0–100000'),
+    body('rewardTrigger').optional().isIn(['SIGNUP', 'FIRST_COMPLETED_JOB']),
+  ],
+  validateRequest,
+  settings.updateReferralSettings,
+)
+
+router.patch(
+  '/cash-wallet',
+  [
+    body('isEnabled').optional().isBoolean(),
+    body('minBalance').optional().isFloat({ min: 0, max: 100000 }).withMessage('minBalance must be 0–100000'),
+    body('minRecharge').optional().isInt({ min: 1, max: 100000 }).withMessage('minRecharge must be a whole number 1–100000'),
+    body('maxRecharge').optional().isInt({ min: 1, max: 100000 }).withMessage('maxRecharge must be a whole number 1–100000'),
+  ],
+  validateRequest,
+  settings.updateCashWalletSettings,
+)
+
+router.patch(
+  '/bonus',
+  [body('maxAmount').isInt({ min: 1, max: 1000000 }).withMessage('maxAmount must be a whole number 1–1000000')],
+  validateRequest,
+  settings.updateBonusSettings,
 )
 
 router.post(

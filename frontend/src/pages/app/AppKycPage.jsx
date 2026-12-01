@@ -18,6 +18,7 @@ import { submitLabourKycDocuments } from '../../api/userKycApi.js'
 import { ApiError } from '../../api/http.js'
 import { KYC_STATUS, USER_ROLES } from '../../constants/userRoles.js'
 import { useAuth } from '../../hooks/useAuth.js'
+import { getPublicSettings } from '../../api/adminSettingsApi.js'
 import { setUser } from '../../store/slices/authSlice.js'
 import { assetUrlFromUpload, uploadMedia } from '../../api/uploadApi.js'
 import { UPLOAD_FOLDERS } from '../../constants/uploadFolders.js'
@@ -64,6 +65,13 @@ export function AppKycPage() {
   const reduce = useReducedMotion()
   const dispatch = useDispatch()
   const { user } = useAuth()
+  const [reviewMessage, setReviewMessage] = useState('')
+
+  useEffect(() => {
+    getPublicSettings()
+      .then((res) => setReviewMessage(res.data?.kycReviewMessage || ''))
+      .catch(() => {})
+  }, [])
 
   const [aadhaar, setAadhaar] = useState('')
   const [pan, setPan] = useState('')
@@ -211,7 +219,7 @@ export function AppKycPage() {
             initial={reduce ? false : { opacity: 0, y: -8 }}
             animate={{ opacity: 1, y: 0 }}
             exit={reduce ? undefined : { opacity: 0 }}
-            className={`fixed left-6 right-6 top-[max(4.5rem,env(safe-area-inset-top))] z-120 mx-auto max-w-[27rem] rounded-2xl px-4 py-3 text-center text-sm font-semibold text-white shadow-xl ${
+            className={`fixed left-6 right-6 top-4 z-120 mx-auto max-w-[27rem] rounded-2xl px-4 py-3 text-center text-sm font-semibold text-white shadow-xl ${
               banner.variant === 'success' ? 'bg-blue-900/95 border border-blue-300/40' : 'bg-rose-900/95 border border-rose-300/40'
             }`}
             role="status"
@@ -274,7 +282,7 @@ export function AppKycPage() {
                       timeStyle: 'short',
                     })
                   : '—'}
-                . Usually reviewed within 1–2 business days (demo).
+                {reviewMessage ? `. ${reviewMessage}` : '.'}
               </p>
             </div>
           </div>

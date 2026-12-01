@@ -156,6 +156,7 @@ const userSchema = new mongoose.Schema(
       lat: Number,
       lng: Number
     },
+    gender: { type: String, enum: ['male', 'female', 'other'] },
     permanentAddress: { type: String, trim: true },
     currentLocation: { type: String, trim: true },
     city: { type: String, trim: true },
@@ -163,12 +164,38 @@ const userSchema = new mongoose.Schema(
     country: { type: String, trim: true },
     fcmTokens: {
       type: [String],
-      default: []
+      default: [],
+      index: true,
     },
     fcmTokenMobile: {
       type: [String],
-      default: []
+      default: [],
+      index: true,
     },
+    /** What each registered token belongs to (web browser / android / ios) — used for diagnostics */
+    fcmDevices: {
+      type: [
+        {
+          _id: false,
+          token: { type: String, required: true },
+          platform: { type: String, enum: ['web', 'android', 'ios'], default: 'web' },
+          userAgent: { type: String, default: '' },
+          appVersion: { type: String, default: '' },
+          updatedAt: { type: Date, default: Date.now },
+        },
+      ],
+      default: [],
+    },
+    /** Own shareable referral code (assigned at signup, or lazily for older accounts) */
+    referralCode: {
+      type: String,
+      trim: true,
+      uppercase: true,
+      unique: true,
+      sparse: true,
+    },
+    /** User whose referral code was used at signup */
+    referredBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', index: true },
     labourProfile: labourProfileSchema,
     contractorProfile: contractorProfileSchema,
   },

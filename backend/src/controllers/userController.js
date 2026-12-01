@@ -9,6 +9,8 @@ import { HTTP_STATUS, sendError, sendSuccess } from '../utils/apiResponse.js'
 import { populateLabourCategories } from '../utils/populateLabourCategories.js'
 import { isValidAadhaarLength, maskAadhaarLast4, normalizeAadhaar } from '../utils/aadhaar.js'
 import { normalizeStoredMediaUrl } from '../utils/mediaUrl.js'
+import { notifyAdmins } from '../services/notificationService.js'
+import { sendNotificationToUser } from '../utils/pushNotificationHelper.js'
 
 const MAX_KYC_IMAGE_CHARS = 750_000
 
@@ -58,7 +60,7 @@ function sanitizeKycVideoMeta(meta) {
 
 /** PATCH /users/me — update basic profile fields (mobile-first parity with future app) */
 export const updateMe = asyncHandler(async (req, res) => {
-  const { fullName, profileImageUrl, phone, email, role, permanentAddress, currentLocation, city, state, country } = req.body
+  const { fullName, profileImageUrl, phone, email, gender, role, permanentAddress, currentLocation, city, state, country } = req.body
   const user = req.user
 
   if (role === USER_ROLES.CUSTOMER || role === USER_ROLES.CONTRACTOR) {
@@ -71,6 +73,8 @@ export const updateMe = asyncHandler(async (req, res) => {
   if (phone != null) user.phone = String(phone).trim()
   if (email != null) user.email = String(email).trim().toLowerCase() || undefined
   
+  if (gender !== undefined) user.gender = gender || undefined
+
   if (permanentAddress !== undefined) user.permanentAddress = String(permanentAddress).trim()
   if (currentLocation !== undefined) user.currentLocation = String(currentLocation).trim()
   if (city !== undefined) user.city = String(city).trim()
@@ -322,6 +326,12 @@ export const submitLabourKycDocuments = asyncHandler(async (req, res) => {
     await populateLabourCategories(req.user)
   }
 
+  notifyAdmins({
+    title: 'New KYC to review',
+    body: `${req.user.fullName || 'A user'} submitted KYC documents.`,
+    data: { type: 'admin_new_kyc', userId: String(req.user._id), url: '/admin/labour' },
+  })
+
   return sendSuccess(res, {
     message: 'KYC video submitted — an admin will review your Aadhaar and PAN shortly.',
     data: { user: req.user.toSafeObject() },
@@ -359,7 +369,8 @@ export const reviewLabourKyc = asyncHandler(async (req, res) => {
     profile.kycReviewNote = undefined
 
     // Set Trial logic (only for labour for now, or both?)
-    if (user.role === USER_ROLES.LABOUR) {
+    // Trial starts once, on the first approval — re-approving must not hand out a fresh trial
+    if (user.role === USER_ROLES.LABOUR && !profile.trialStartedAt) {
       const settings = await SystemSetting.findOne({ configKey: 'master_config' })
       const trialDays = settings?.freeTrialDays || 3
       const now = new Date()
@@ -375,6 +386,7 @@ export const reviewLabourKyc = asyncHandler(async (req, res) => {
   }
 
   await user.save()
+  notifyKycDecision(user, decision, profile.kycReviewNote)
   if (user.role === USER_ROLES.LABOUR) {
     await populateLabourCategories(user)
   }
@@ -871,3 +883,24 @@ export const deleteMe = asyncHandler(async (req, res) => {
 
   return sendSuccess(res, { message: 'Account deleted successfully' })
 })
+
+/** Live socket event + push notification telling the labourer their KYC was approved/rejected. Never throws. */
+async function notifyKycDecision(user, decision, reviewNote) {
+  const approved = decision === 'approved'
+  const title = approved ? 'KYC verified 🎉' : 'KYC needs correction'
+  const body = approved
+    ? 'Your KYC is approved. Your free trial has started — you can now accept jobs.'
+    : reviewNote || 'Your KYC was not approved. Please record your documents again.'
+  try {
+    const { emitToUser } = await import('../socket.js')
+    emitToUser(user._id, 'KYC_STATUS_UPDATE', { status: approved ? KYC_STATUS.VERIFIED : KYC_STATUS.FAILED, title, body })
+
+    await sendNotificationToUser(user._id, {
+      title,
+      body,
+      data: { type: 'kyc_status', status: approved ? 'verified' : 'failed', url: '/app/kyc' },
+    })
+  } catch (err) {
+    console.warn('[KYC] notification failed:', err.message || err)
+  }
+}

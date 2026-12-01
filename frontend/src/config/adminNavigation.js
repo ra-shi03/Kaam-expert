@@ -24,6 +24,7 @@ import {
   ClipboardCheck,
   Star,
   CalendarDays,
+  Gift,
 } from 'lucide-react'
 
 /**
@@ -58,6 +59,7 @@ export const ADMIN_NAV_SECTIONS = [
     title: 'Users',
     items: [
       { to: '/admin/users', label: 'Users', icon: Users },
+      { to: '/admin/referrals', label: 'Referrals', icon: Gift },
     ],
   },
   {
@@ -90,9 +92,14 @@ export const ADMIN_NAV_SECTIONS = [
       { to: '/admin/platform-fee', label: 'Platform Fee', icon: HandCoins },
       { to: '/admin/commission-fee', label: 'Commission Fee', icon: HandCoins },
       { to: '/admin/labour-wallet', label: 'Labour Wallet', icon: Wallet },
+      { to: '/admin/bonuses', label: 'Bonuses', icon: BadgeIndianRupee },
       { to: '/admin/cash-management', label: 'Cash Management', icon: Wallet },
-      { to: '/admin/labour-subscriptions', label: 'Labour Subscriptions', icon: CalendarDays },
-      { to: '/admin/free-trials', label: 'Free Trials', icon: CalendarDays },
+      // [DISABLED-SUBSCRIPTION] — commented out for now; uncomment to re-enable
+      // { to: '/admin/labour-subscriptions', label: 'Labour Subscriptions', icon: CalendarDays },
+      // [/DISABLED-SUBSCRIPTION]
+      // [DISABLED-SUBSCRIPTION] — commented out for now; uncomment to re-enable
+      // { to: '/admin/free-trials', label: 'Free Trials', icon: CalendarDays },
+      // [/DISABLED-SUBSCRIPTION]
     ],
   },
   {
@@ -110,6 +117,7 @@ export const ADMIN_NAV_SECTIONS = [
     items: [
       { to: '/admin/privacy-policy', label: 'Privacy Policy', icon: ClipboardList },
       { to: '/admin/terms-conditions', label: 'Terms & Conditions', icon: ClipboardList },
+      { to: '/admin/support-page', label: 'Support Page', icon: ClipboardList },
       { to: '/admin/faqs', label: 'FAQs', icon: ClipboardList },
       { to: '/admin/cancellation-policy', label: 'Cancellation Policy', icon: ClipboardList },
       { to: '/admin/refund-policy', label: 'Refund Policy', icon: ClipboardList },
@@ -134,13 +142,19 @@ const ROUTE_TITLES = [
   { prefix: '/admin/platform-fee', title: 'Platform Fee' },
   { prefix: '/admin/commission-fee', title: 'Commission Fee' },
   { prefix: '/admin/labour-wallet', title: 'Labour Wallet' },
+  { prefix: '/admin/bonuses', title: 'Bonuses' },
   { prefix: '/admin/cash-management', title: 'Cash Management' },
   { prefix: '/admin/billing', title: 'Payments & billing' },
-  { prefix: '/admin/labour-subscriptions', title: 'Labour Subscriptions' },
-  { prefix: '/admin/free-trials', title: 'Free Trials' },
+  // [DISABLED-SUBSCRIPTION] — commented out for now; uncomment to re-enable
+  // { prefix: '/admin/labour-subscriptions', title: 'Labour Subscriptions' },
+  // [/DISABLED-SUBSCRIPTION]
+  // [DISABLED-SUBSCRIPTION] — commented out for now; uncomment to re-enable
+  // { prefix: '/admin/free-trials', title: 'Free Trials' },
+  // [/DISABLED-SUBSCRIPTION]
   { prefix: '/admin/reviews', title: 'Reviews & Ratings' },
   { prefix: '/admin/privacy-policy', title: 'Privacy Policy' },
   { prefix: '/admin/terms-conditions', title: 'Terms & Conditions' },
+  { prefix: '/admin/support-page', title: 'Support Page' },
   { prefix: '/admin/faqs', title: 'FAQs' },
   { prefix: '/admin/cancellation-policy', title: 'Cancellation Policy' },
   { prefix: '/admin/refund-policy', title: 'Refund Policy' },
@@ -150,6 +164,7 @@ const ROUTE_TITLES = [
   { prefix: '/admin/categories', title: 'Categories' },
   { prefix: '/admin/labour', title: 'KYC' },
   { prefix: '/admin/users', title: 'Users' },
+  { prefix: '/admin/referrals', title: 'Referrals' },
   { prefix: '/admin/zone-management', title: 'Zone Management' },
   { prefix: '/admin/zones', title: 'Manage Radius' },
   { prefix: '/admin', title: 'Dashboard' },

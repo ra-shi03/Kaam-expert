@@ -2,8 +2,16 @@ import { Booking } from '../models/Booking.js'
 import { BroadcastLog } from '../models/BroadcastLog.js'
 import { asyncHandler } from '../utils/asyncHandler.js'
 import { HTTP_STATUS, sendError, sendSuccess } from '../utils/apiResponse.js'
-import { KYC_STATUS } from '../constants/roles.js'
+import { KYC_STATUS, USER_ROLES } from '../constants/roles.js'
 import { getBroadcastTimeoutMs } from '../services/broadcastService.js'
+import { Wallet } from '../models/Wallet.js'
+import { notifyBookingAccepted, notifyBookingFailed, notifyBookingAssigned } from '../services/notificationService.js'
+import {
+  checkCashJobEligibility,
+  getCashWalletSettings,
+  perLabourCashCut,
+  summarizeWallet,
+} from '../services/walletService.js'
 
 /**
  * Validate that labour can receive/accept bookings.
@@ -11,7 +19,9 @@ import { getBroadcastTimeoutMs } from '../services/broadcastService.js'
  */
 async function validateLabourBookingAccess(labour) {
   const { SystemSetting } = await import('../models/SystemSetting.js')
-  const { UserSubscription } = await import('../models/UserSubscription.js')
+  // [DISABLED-SUBSCRIPTION] — commented out for now; uncomment to re-enable
+  // const { UserSubscription } = await import('../models/UserSubscription.js')
+  // [/DISABLED-SUBSCRIPTION]
 
   // 1. KYC check
   const isDev = process.env.NODE_ENV !== 'production'
@@ -24,51 +34,54 @@ async function validateLabourBookingAccess(labour) {
     return { allowed: false, code: 'KYC_NOT_APPROVED', message: 'KYC not approved. Cannot receive bookings.' }
   }
 
-  const settings = await SystemSetting.findOne({ configKey: 'master_config' })
-  const isSubEnabled = settings?.isUserSubscriptionEnabled ?? false
-  const startHour = settings?.subscriptionStartHour ?? 8
-  const endHour = settings?.subscriptionEndHour ?? 20
+  // [DISABLED-SUBSCRIPTION] — commented out for now; uncomment to re-enable
+  // const settings = await SystemSetting.findOne({ configKey: 'master_config' })
+  // const isSubEnabled = settings?.isUserSubscriptionEnabled ?? false
+  // const startHour = settings?.subscriptionStartHour ?? 8
+  // const endHour = settings?.subscriptionEndHour ?? 20
 
-  // 2. Check free trial
-  const trialEndsAt = labour.labourProfile?.trialEndsAt
-  const now = new Date()
-  const inTrial = trialEndsAt && new Date(trialEndsAt) > now
+  // // 2. Check free trial
+  // const trialEndsAt = labour.labourProfile?.trialEndsAt
+  // const now = new Date()
+  // const inTrial = trialEndsAt && new Date(trialEndsAt) > now
 
-  // 3. If subscription feature is disabled — skip subscription check
-  if (!isSubEnabled || inTrial) {
-    return { allowed: true }
-  }
+  // // 3. If subscription feature is disabled — skip subscription check
+  // if (!isSubEnabled || inTrial) {
+  //   return { allowed: true }
+  // }
 
-  // 4. Check today's subscription
-  const todayIST = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' })
-  const subscription = await UserSubscription.findOne({ 
-    labour: labour._id, 
-    status: 'active',
-    date: { $lte: todayIST },
-    endDate: { $gte: todayIST }
-  })
+  // // 4. Check today's subscription
+  // const todayIST = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' })
+  // const subscription = await UserSubscription.findOne({ 
+  //   labour: labour._id, 
+  //   status: 'active',
+  //   date: { $lte: todayIST },
+  //   endDate: { $gte: todayIST }
+  // })
 
-  if (!subscription) {
-    return {
-      allowed: false,
-      code: 'SUBSCRIPTION_REQUIRED',
-      message: 'Daily subscription required to receive bookings.',
-    }
-  }
+  // if (!subscription) {
+  //   return {
+  //     allowed: false,
+  //     code: 'SUBSCRIPTION_REQUIRED',
+  //     message: 'Daily subscription required to receive bookings.',
+  //   }
+  // }
 
-  // 5. Check operating window
-  const currentHour = parseInt(
-    new Date().toLocaleString('en-US', { timeZone: 'Asia/Kolkata', hour: 'numeric', hour12: false })
-  )
-  if (currentHour < startHour || currentHour >= endHour) {
-    return {
-      allowed: false,
-      code: 'OUTSIDE_OPERATING_HOURS',
-      message: `Bookings are only available between ${startHour}:00 and ${endHour}:00.`,
-    }
-  }
+  // // 5. Check operating window
+  // const currentHour = parseInt(
+  //   new Date().toLocaleString('en-US', { timeZone: 'Asia/Kolkata', hour: 'numeric', hour12: false })
+  // )
+  // if (currentHour < startHour || currentHour >= endHour) {
+  //   return {
+  //     allowed: false,
+  //     code: 'OUTSIDE_OPERATING_HOURS',
+  //     message: `Bookings are only available between ${startHour}:00 and ${endHour}:00.`,
+  //   }
+  // }
 
-  return { allowed: true, subscription }
+  // return { allowed: true, subscription }
+  // [/DISABLED-SUBSCRIPTION]
+  return { allowed: true } // subscription / trial / operating-hours chain is disabled (see DISABLED-SUBSCRIPTION above)
 }
 
 export const acceptBroadcast = asyncHandler(async (req, res) => {
@@ -85,19 +98,16 @@ export const acceptBroadcast = asyncHandler(async (req, res) => {
     })
   }
 
-  // Cash Limit check
-  const { Wallet } = await import('../models/Wallet.js')
-  const { SystemSetting } = await import('../models/SystemSetting.js')
-
-  const wallet = await Wallet.findOne({ userId: labour._id })
-  if (wallet && wallet.adminBalance > 0) {
-    const settings = await SystemSetting.findOne({ configKey: 'master_config' })
-    if (settings && wallet.adminBalance >= (settings.labourCashLimit ?? 500)) {
-      return sendError(res, {
-        message: `Cannot accept new bookings. You owe the admin ₹${wallet.adminBalance}. Please clear your dues first.`,
-        statusCode: HTTP_STATUS.FORBIDDEN,
-      })
-    }
+  // Dues limit: with too much outstanding debt to the platform, no new jobs at all (cash or online)
+  const cashSettings = await getCashWalletSettings()
+  const walletState = summarizeWallet(await Wallet.findOne({ userId: labour._id }).lean())
+  if (walletState.outstandingDues > 0 && walletState.outstandingDues >= cashSettings.labourCashLimit) {
+    return sendError(res, {
+      message: `Cannot accept new bookings. You owe the platform ₹${walletState.outstandingDues}. Recharge your wallet to clear your dues.`,
+      statusCode: HTTP_STATUS.FORBIDDEN,
+      code: 'DUES_LIMIT_REACHED',
+      data: { shortfall: Math.ceil(walletState.outstandingDues) },
+    })
   }
 
   // Fetch booking first to check quantity logic
@@ -125,9 +135,24 @@ export const acceptBroadcast = asyncHandler(async (req, res) => {
     return sendError(res, { message: 'You have already accepted this booking', statusCode: HTTP_STATUS.CONFLICT })
   }
 
+  // Cash bookings: the labourer keeps the customer's cash, so their wallet must already hold this job's
+  // platform fee (deducted when the customer confirms payment). Online bookings are not affected.
+  if (booking.paymentMethod === 'CASH' && labour.role === USER_ROLES.LABOUR && cashSettings.isEnabled) {
+    const check = await checkCashJobEligibility(labour._id, perLabourCashCut(booking), cashSettings)
+    if (!check.allowed) {
+      return sendError(res, {
+        message: `Recharge your wallet with at least ₹${check.shortfall} to accept this cash booking. The ₹${check.fee} platform fee is deducted from your wallet when the customer pays you in cash.`,
+        statusCode: HTTP_STATUS.FORBIDDEN,
+        code: 'LOW_WALLET_BALANCE',
+        data: check,
+      })
+    }
+  }
+
   // === Service Assignment Logic ===
   let assignedServiceId = booking.serviceId
   let assignedPricePerHour = 0
+  let assignedSlotPrice = 0
   let assignedServiceName = ''
   let assignedLabourShare = 0
 
@@ -182,14 +207,16 @@ export const acceptBroadcast = asyncHandler(async (req, res) => {
 
     assignedServiceId = chosenService.serviceId
     assignedPricePerHour = chosenService.price || 0
+    assignedSlotPrice = chosenService.slotPrice || 0
 
     // Fetch service name
     const svcDoc = await LabourService.findById(assignedServiceId).lean()
     assignedServiceName = svcDoc?.name || ''
 
-    // Labour share = price × hours × 90% (platform takes 10%)
+    // Labour share = slotPrice or (price × hours) × 90% (platform takes 10%)
     const bookingHours = booking.duration || booking.hours || 1
-    assignedLabourShare = Math.round(assignedPricePerHour * bookingHours * 0.90)
+    const baseShare = chosenService.slotPrice || Math.round(assignedPricePerHour * bookingHours)
+    assignedLabourShare = Math.round(baseShare * 0.90)
   } else {
     // Simple single-service booking
     const bookingHours = booking.duration || booking.hours || 1
@@ -210,10 +237,22 @@ export const acceptBroadcast = asyncHandler(async (req, res) => {
     serviceId: assignedServiceId,
     serviceName: assignedServiceName,
     pricePerHour: assignedPricePerHour,
+    slotPrice: isContractorBooking ? (assignedSlotPrice || (assignedPricePerHour * (booking.duration || booking.hours || 1))) : undefined,
     labourShare: assignedLabourShare,
     status: 'ACCEPTED',
     startOtp,
     completionOtp
+  })
+
+  console.log('[acceptBroadcast] Assigned labour to booking:', {
+    bookingId: booking._id,
+    isContractor: isContractorBooking,
+    labourId: labour._id,
+    assignedServiceId,
+    assignedServiceName,
+    assignedLabourShare,
+    totalAssigned: booking.assignments.length,
+    status: booking.status,
   })
 
   // For backward compatibility (quantity=1)
@@ -236,19 +275,25 @@ export const acceptBroadcast = asyncHandler(async (req, res) => {
     { $set: { status: 'ACCEPTED', respondedAt: new Date() } }
   )
 
-  // Increment subscription bookingsAccepted count
-  if (accessCheck.subscription) {
-    const { UserSubscription } = await import('../models/UserSubscription.js')
-    await UserSubscription.findByIdAndUpdate(accessCheck.subscription._id, {
-      $inc: { bookingsReceived: 1, bookingOpportunitiesAccepted: 1 },
-    })
-  }
+  // [DISABLED-SUBSCRIPTION] — commented out for now; uncomment to re-enable
+  // // Increment subscription bookingsAccepted count
+  // if (accessCheck.subscription) {
+  //   const { UserSubscription } = await import('../models/UserSubscription.js')
+  //   await UserSubscription.findByIdAndUpdate(accessCheck.subscription._id, {
+  //     $inc: { bookingsReceived: 1, bookingOpportunitiesAccepted: 1 },
+  //   })
+  // }
+  // [/DISABLED-SUBSCRIPTION]
 
   // Increment lifetime broadcasts accepted
   const { User } = await import('../models/User.js')
   await User.findByIdAndUpdate(labour._id, {
     $inc: { 'labourProfile.lifetimeBroadcastsAccepted': 1 }
   })
+
+  // Push + inbox: the customer is told even if their app is closed; the labourer gets the job confirmation
+  notifyBookingAccepted(booking, { labourName: labour.fullName })
+  notifyBookingAssigned(labour._id, booking, assignedServiceName)
 
   // Notify customer
   import('../socket.js')
@@ -286,52 +331,93 @@ export const rejectBroadcast = asyncHandler(async (req, res) => {
     { $set: { status: 'REJECTED', respondedAt: new Date() } }
   )
 
-  // Track booking opportunities offered to this labour (even if rejected)
-  // Per spec: a booking offered but rejected still counts as an opportunity
-  try {
-    const { SystemSetting } = await import('../models/SystemSetting.js')
-    const { UserSubscription } = await import('../models/UserSubscription.js')
-    const settings = await SystemSetting.findOne({ configKey: 'master_config' })
-    const isSubEnabled = settings?.isUserSubscriptionEnabled ?? true
+  // [DISABLED-SUBSCRIPTION] — commented out for now; uncomment to re-enable
+  // // Track booking opportunities offered to this labour (even if rejected)
+  // // Per spec: a booking offered but rejected still counts as an opportunity
+  // try {
+  //   const { SystemSetting } = await import('../models/SystemSetting.js')
+  //   const { UserSubscription } = await import('../models/UserSubscription.js')
+  //   const settings = await SystemSetting.findOne({ configKey: 'master_config' })
+  //   const isSubEnabled = settings?.isUserSubscriptionEnabled ?? true
 
-    if (isSubEnabled) {
-      const trialEndsAt = labour.labourProfile?.trialEndsAt
-      const inTrial = trialEndsAt && new Date(trialEndsAt) > new Date()
-      if (!inTrial) {
-        const todayIST = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' })
-        await UserSubscription.findOneAndUpdate(
-          { 
-            labour: labour._id, 
-            status: 'active',
-            date: { $lte: todayIST },
-            endDate: { $gte: todayIST }
-          },
-          { $inc: { bookingOpportunitiesOffered: 1 } }
-        )
+  //   if (isSubEnabled) {
+  //     const trialEndsAt = labour.labourProfile?.trialEndsAt
+  //     const inTrial = trialEndsAt && new Date(trialEndsAt) > new Date()
+  //     if (!inTrial) {
+  //       const todayIST = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' })
+  //       await UserSubscription.findOneAndUpdate(
+  //         { 
+  //           labour: labour._id, 
+  //           status: 'active',
+  //           date: { $lte: todayIST },
+  //           endDate: { $gte: todayIST }
+  //         },
+  //         { $inc: { bookingOpportunitiesOffered: 1 } }
+  //       )
+  //     }
+  //   }
+  // } catch (e) {
+  //   console.error('[broadcastController] Failed to track booking opportunity:', e)
+  // }
+  // [/DISABLED-SUBSCRIPTION]
+
+  // One labourer declining must never end the search while other labourers are still deciding.
+  // Resolve the booking only once EVERY labourer who was offered it has answered:
+  //  - nobody accepted  -> FAILED  (customer sees "not available")
+  //  - some accepted    -> ACCEPTED with the partial crew (multi-labour bookings), never FAILED
+  // Applies to instant and scheduled bookings alike (scheduled offers a worker merely lets lapse stay PENDING).
+  {
+    const [offered, pending] = await Promise.all([
+      BroadcastLog.countDocuments({ bookingId: booking._id }),
+      BroadcastLog.countDocuments({ bookingId: booking._id, status: { $in: ['PENDING', 'pending'] } }),
+    ])
+    // BroadcastLog is the source of truth for who was offered the job. Only fall back to the stored
+    // eligible count if logs are missing, and never treat an unset (0) count as "everyone declined".
+    const eligible = booking.eligibleLabourCount || 0
+    const everyoneAnswered = offered > 0
+      ? pending === 0
+      : eligible > 0 && booking.rejectedBy.length >= eligible
+
+    if (everyoneAnswered) {
+      const noAcceptances = [{ acceptedLabourIds: { $exists: false } }, { acceptedLabourIds: { $size: 0 } }]
+      // Atomic status flips so a labourer accepting at the same moment can't be overwritten
+      const failed = await Booking.findOneAndUpdate(
+        { _id: booking._id, status: 'BROADCASTING', $or: noAcceptances },
+        { $set: { status: 'FAILED' } },
+        { new: true }
+      )
+      const partial = failed
+        ? null
+        : await Booking.findOneAndUpdate(
+            { _id: booking._id, status: 'BROADCASTING', 'acceptedLabourIds.0': { $exists: true } },
+            { $set: { status: 'ACCEPTED' } },
+            { new: true }
+          )
+
+      if (failed) notifyBookingFailed(booking, 'All available labourers declined')
+      else if (partial) notifyBookingAccepted(partial, { partial: true, acceptedCount: partial.acceptedLabourIds.length })
+
+      if (failed || partial) {
+        import('../socket.js')
+          .then(({ emitToUser, getIo }) => {
+            if (failed) {
+              emitToUser(booking.userId, 'BOOKING_FAILED', {
+                bookingId: booking._id,
+                reason: 'All available labourers declined',
+              })
+            } else {
+              emitToUser(booking.userId, 'BOOKING_ACCEPTED', {
+                bookingId: booking._id,
+                partial: true,
+                acceptedCount: partial.acceptedLabourIds.length,
+              })
+            }
+            const io = getIo()
+            if (io) io.emit('BOOKING_EXPIRED', { bookingId: booking._id })
+          })
+          .catch((err) => console.error('Failed to notify sockets on reject:', err))
       }
     }
-  } catch (e) {
-    console.error('[broadcastController] Failed to track booking opportunity:', e)
-  }
-
-  // If everyone eligible has rejected it, fail it (for INSTANT bookings).
-  // For SCHEDULED bookings, do not fail early - leave the booking open until scheduledAt
-  if (booking.type !== 'SCHEDULED' && booking.rejectedBy.length >= (booking.eligibleLabourCount || 0)) {
-    booking.status = 'FAILED'
-    await booking.save()
-
-    import('../socket.js')
-      .then(({ emitToUser, getIo }) => {
-        emitToUser(booking.userId, 'BOOKING_FAILED', {
-          bookingId: booking._id,
-          reason: 'All available labourers declined',
-        })
-        const io = getIo()
-        if (io) {
-          io.emit('BOOKING_EXPIRED', { bookingId: booking._id })
-        }
-      })
-      .catch((err) => console.error('Failed to notify sockets on reject:', err))
   }
 
   return sendSuccess(res, { message: 'Booking rejected successfully' })

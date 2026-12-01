@@ -18,10 +18,41 @@ const messaging = firebase.messaging();
 messaging.onBackgroundMessage((payload) => {
   console.log('[firebase-messaging-sw.js] Received background message ', payload);
   const notificationTitle = payload?.notification?.title || 'Notification';
+  const data = payload?.data || {};
   const notificationOptions = {
     body: payload?.notification?.body || '',
-    icon: '/favicon.ico'
+    icon: '/icon-192.png',
+    badge: '/favicon.png',
+    data,
+    // Same tag as the server-sent one, so the alert is replaced instead of shown twice
+    tag: String(data.bookingId || data.type || 'kaamexpert'),
+    renotify: true,
+    vibrate: [200, 100, 200],
+    requireInteraction: data.type === 'booking_received',
   };
 
   self.registration.showNotification(notificationTitle, notificationOptions);
+
+  // A tab may be open but in the background: let it ring /broadcast.mp3 (service workers can't play audio)
+  if (data.type === 'booking_received') {
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((windows) => {
+      windows.forEach((client) => client.postMessage({ type: 'PLAY_BROADCAST_SOUND', bookingId: data.bookingId }));
+    });
+  }
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const target = event.notification.data?.url || '/app';
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((windows) => {
+      for (const client of windows) {
+        if ('focus' in client) {
+          if ('navigate' in client && target) client.navigate(target).catch(() => {});
+          return client.focus();
+        }
+      }
+      return self.clients.openWindow(target);
+    })
+  );
 });
