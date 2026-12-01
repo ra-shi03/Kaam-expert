@@ -1,4 +1,4 @@
-import { apiClient } from './http.js'
+import { apiClient, apiRequest } from './http.js'
 import { ApiError } from './http.js'
 
 function unwrapUploadResponse(res) {

@@ -1,5 +1,5 @@
 import { useEffect, useState, useMemo } from 'react'
-import { Wallet, Clock, CheckCircle2, XCircle, Download, Search, Filter, Eye, X, UserCircle, Landmark, QrCode, Trash2 } from 'lucide-react'
+import { Wallet, Clock, CheckCircle2, XCircle, Download, Search, Filter, Eye, X, UserCircle, Landmark, QrCode, Trash2, ChevronLeft, ChevronRight } from 'lucide-react'
 import { adminBookingsApi } from '../../api/adminBookingsApi.js'
 import { adminWalletsApi } from '../../api/adminWalletsApi.js'
 

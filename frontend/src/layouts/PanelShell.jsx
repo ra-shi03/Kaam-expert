@@ -9,7 +9,7 @@ import { appSpring } from '../components/app/appMotion.js'
 import { GlassPanel } from '../components/ui/GlassPanel.jsx'
 import { AppBottomNav } from '../components/app-ui/navigation/AppBottomNav.jsx'
 import { AppBadge } from '../components/app-ui/data-display/AppBadge.jsx'
-import { BOOT_ROUTES } from '../constants/bootFlow.js'
+import { USER_ROLES } from '../constants/userRoles.js'
 import { adminInitials } from '../lib/formatAdminLastLogin.js'
 
 export function PanelShell({

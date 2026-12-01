@@ -176,7 +176,7 @@ export function AppJobsPage() {
   }
 
   const handleResetDemo = () => {
-    setDemo(resetJobDemoToSeed())
+    setLocalDemo(resetJobDemoToSeed())
     setConfirmingOfferId(null)
     showToast('Sample jobs reloaded.')
     setTab('offers')
