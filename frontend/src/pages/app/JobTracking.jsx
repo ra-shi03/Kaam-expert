@@ -1,21 +1,28 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { useNavigate, useParams } from 'react-router-dom'
+import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useDispatch } from 'react-redux'
 import { motion, useReducedMotion } from 'framer-motion'
 import {
+  AlertCircle,
+  Calendar,
   Check,
-  CheckCircle2,
+  Clock,
+  CreditCard,
   Loader2,
   MapPin,
   Phone,
-  Star,
+  ShieldCheck,
   User,
+  Users,
+  Zap,
 } from 'lucide-react'
 import { bookingsApi } from '../../api/bookingsApi.js'
 import { ApiError } from '../../api/http.js'
 import { useSocket } from '../../context/SocketContext.jsx'
 import { setActiveBooking, updateBookingStatus as updateBookingStatusAction, clearActiveBooking } from '../../store/slices/activeBookingSlice.js'
 import { AppStackScreenHeader } from '../../components/app/AppStackScreenHeader.jsx'
+import { AppPrimaryButton } from '../../components/app/AppPrimaryButton.jsx'
+import { AppSecondaryButton } from '../../components/app/AppSecondaryButton.jsx'
 import { GlassPanel } from '../../components/ui/GlassPanel.jsx'
 import { BookingReviewModal } from '../../components/app/booking/BookingReviewModal.jsx'
 import { calculateEndTime, formatTime12 } from '../../lib/bookingTimeUtils.js'
@@ -69,7 +76,7 @@ export function JobTracking() {
     if (!socket || !bookingId) return
 
     const handleAccepted = (data) => {
-      if (data.bookingId === bookingId) {
+      if (String(data.bookingId) === String(bookingId)) {
         setBooking((prev) => prev ? { ...prev, status: 'ACCEPTED', laborId: data.laborId } : prev)
         dispatch(updateBookingStatusAction('ACCEPTED'))
         // Refetch to get labor details
@@ -83,7 +90,7 @@ export function JobTracking() {
     }
 
     const handleStatusUpdate = (data) => {
-      if (data.bookingId === bookingId) {
+      if (String(data.bookingId) === String(bookingId)) {
         setBooking((prev) => prev ? { ...prev, status: data.status } : prev)
         dispatch(updateBookingStatusAction(data.status))
         if (data.status === 'COMPLETED') {
@@ -92,22 +99,50 @@ export function JobTracking() {
       }
     }
 
+    const handleFailed = (data) => {
+      if (String(data.bookingId) === String(bookingId)) {
+        setBooking((prev) => (prev ? { ...prev, status: 'FAILED' } : prev))
+        dispatch(updateBookingStatusAction('FAILED'))
+      }
+    }
+
     const handleLocationUpdate = (data) => {
-      if (data.bookingId === bookingId && data.lat && data.lng) {
+      if (String(data.bookingId) === String(bookingId) && data.lat && data.lng) {
         setLabourLocation({ lat: data.lat, lng: data.lng })
       }
     }
 
     socket.on('BOOKING_ACCEPTED', handleAccepted)
     socket.on('BOOKING_STATUS_UPDATE', handleStatusUpdate)
+    socket.on('BOOKING_FAILED', handleFailed)
     socket.on('LABOUR_LOCATION_UPDATE', handleLocationUpdate)
 
     return () => {
       socket.off('BOOKING_ACCEPTED', handleAccepted)
       socket.off('BOOKING_STATUS_UPDATE', handleStatusUpdate)
+      socket.off('BOOKING_FAILED', handleFailed)
       socket.off('LABOUR_LOCATION_UPDATE', handleLocationUpdate)
     }
   }, [socket, bookingId, dispatch])
+
+  // Gentle fallback polling while booking is active in case a socket event was missed
+  useEffect(() => {
+    const activeStatuses = ['CREATED', 'BROADCASTING', 'ACCEPTED', 'EN_ROUTE', 'STARTED']
+    if (!bookingId || !booking || !activeStatuses.includes(booking.status)) return undefined
+
+    const timer = window.setInterval(() => {
+      if (document.visibilityState !== 'visible') return
+      bookingsApi
+        .getBookingStatus(bookingId)
+        .then((res) => {
+          const b = res.data?.booking
+          if (b) setBooking(b)
+        })
+        .catch(() => {})
+    }, 10000)
+
+    return () => window.clearInterval(timer)
+  }, [bookingId, booking?.status])
 
   const currentStepIndex = useMemo(() => {
     if (!booking) return 0
@@ -145,51 +180,189 @@ export function JobTracking() {
 
   if (booking.status === 'FAILED' || booking.status === 'CANCELLED') {
     return (
-      <div className="space-y-4">
-        <AppStackScreenHeader title="Tracking" backTo="/app" />
+      <div className="space-y-4 pb-8">
+        <AppStackScreenHeader title="Job Tracking" backTo="/app" />
         <GlassPanel className="p-6 text-center">
-          <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-rose-100 mb-4">
-            <span className="text-2xl font-black text-rose-600">!</span>
+          <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-full bg-rose-100 text-rose-600">
+            <AlertCircle className="h-8 w-8" aria-hidden />
           </div>
-          <h3 className="text-lg font-bold text-slate-900 mb-2">Booking {booking.status === 'FAILED' ? 'Failed' : 'Cancelled'}</h3>
-          <p className="text-sm text-slate-500">
-            {booking.status === 'FAILED' 
-              ? 'No labourers were available to accept this booking. Please try booking again at a different time.' 
+          <h3 className="text-lg font-extrabold text-slate-900">
+            Booking {booking.status === 'FAILED' ? 'Unavailable' : 'Cancelled'}
+          </h3>
+          <p className="mt-2 text-sm leading-relaxed text-slate-500">
+            {booking.status === 'FAILED'
+              ? 'No nearby workers were able to accept this request in time. You can retry booking right away.'
               : 'This booking has been cancelled.'}
           </p>
+          <div className="mt-5 flex gap-3">
+            <AppSecondaryButton as={Link} to="/app/my-bookings" className="flex-1 py-3 text-xs">
+              My Bookings
+            </AppSecondaryButton>
+            <AppPrimaryButton as={Link} to="/app" className="flex-1 py-3 text-xs">
+              Book Again
+            </AppPrimaryButton>
+          </div>
         </GlassPanel>
       </div>
     )
   }
 
   const labor = booking.laborId || (booking.assignments && booking.assignments[0]?.labourId)
-  
   const displayStartOtp = booking.assignments?.length > 0 ? booking.assignments[0].startOtp : booking.startOtp
   const displayCompletionOtp = booking.assignments?.length > 0 ? booking.assignments[0].completionOtp : booking.completionOtp
 
+  const serviceTitle =
+    booking.serviceId?.name ||
+    booking.subcategoryId?.name ||
+    (booking.contractorInfo?.services?.length
+      ? `${booking.contractorInfo.services.length} Services`
+      : 'Service Booking')
+
+  const isBroadcasting = booking.status === 'BROADCASTING'
+  const statusSubtitle = (() => {
+    if (booking.type === 'SCHEDULED' && booking.status === 'CREATED') {
+      return 'Confirmed — we will alert nearby workers 1 hour before your slot.'
+    }
+    if (booking.status === 'BROADCASTING') {
+      return booking.eligibleLabourCount > 0
+        ? `Sent to ${booking.eligibleLabourCount} verified worker${booking.eligibleLabourCount === 1 ? '' : 's'} nearby`
+        : 'Matching with verified workers near your location...'
+    }
+    if (booking.status === 'ACCEPTED') return 'Your worker is getting ready to head your way.'
+    if (booking.status === 'EN_ROUTE') return 'Worker is on the way. Share Start OTP upon arrival.'
+    if (booking.status === 'STARTED') return 'Work is currently in progress.'
+    if (booking.status === 'COMPLETED') return 'Job completed. Thank you for choosing KaamExpert!'
+    return 'Tracking live booking updates'
+  })()
+
+  const scheduleDateLabel =
+    booking.type === 'SCHEDULED'
+      ? booking.scheduledAt
+        ? new Date(booking.scheduledAt).toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' })
+        : 'Scheduled'
+      : 'Today (Instant)'
+
+  const timeRangeLabel =
+    booking.type === 'SCHEDULED'
+      ? `${formatTime12(booking.timeSlot) || '10:00 AM'} – ${
+          formatTime12(
+            booking.endTime ||
+              calculateEndTime(booking.timeSlot, booking.durationMinutes || (booking.hours ? booking.hours * 60 : 60)),
+          ) || 'N/A'
+        }`
+      : booking.timeSlot
+        ? `${formatTime12(booking.timeSlot)} onwards`
+        : 'Earliest available'
+
+  const durationLabel =
+    booking.selectedSlotLabel ||
+    (booking.durationMinutes
+      ? booking.durationMinutes < 60
+        ? `${booking.durationMinutes} Minutes`
+        : `${+(booking.durationMinutes / 60).toFixed(1)} Hours`
+      : booking.hours
+        ? `${booking.hours} ${booking.hours === 1 ? 'Hour' : 'Hours'}`
+        : null)
+
   return (
-    <div className="flex min-h-screen flex-col bg-slate-50 font-sans pb-24">
+    <div className="space-y-4 pb-8 font-sans">
       <AppStackScreenHeader title="Job Tracking" backTo="/app" />
 
-      {/* Status Badge */}
-      <GlassPanel className="border-brand/20 bg-brand/5 px-4 py-3 text-center">
-        <p className="text-xs font-bold uppercase tracking-wider text-brand">Current Status</p>
-        <p className="mt-1 text-lg font-extrabold text-slate-900">
-          {booking.type === 'SCHEDULED' && booking.status === 'CREATED' 
-            ? 'Scheduled (Awaiting Worker)' 
-            : BOOKING_STEPS[currentStepIndex]?.label || booking.status}
-        </p>
+      {/* 1. Live Status Hero Card */}
+      <GlassPanel
+        className={`relative overflow-hidden border p-4 shadow-sm ${
+          isBroadcasting
+            ? 'border-brand/25 bg-gradient-to-br from-brand/10 via-white to-blue-50/70'
+            : 'border-slate-200/80 bg-white'
+        }`}
+      >
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-2">
+              {isBroadcasting ? (
+                <span className="relative flex h-2.5 w-2.5">
+                  <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-brand opacity-75" />
+                  <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-brand" />
+                </span>
+              ) : (
+                <ShieldCheck className="h-4 w-4 shrink-0 text-brand" aria-hidden />
+              )}
+              <p className="text-[11px] font-bold uppercase tracking-wider text-brand">Current Status</p>
+            </div>
+            <h2 className="mt-1.5 text-xl font-black tracking-tight text-slate-900">
+              {booking.type === 'SCHEDULED' && booking.status === 'CREATED'
+                ? 'Scheduled (Awaiting Worker)'
+                : BOOKING_STEPS[currentStepIndex]?.label || booking.status}
+            </h2>
+            <p className="mt-1 text-xs font-medium leading-relaxed text-slate-600">{statusSubtitle}</p>
+          </div>
+          <span
+            className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-wide ${
+              booking.type === 'INSTANT'
+                ? 'bg-amber-100 text-amber-800'
+                : 'bg-blue-100 text-blue-800'
+            }`}
+          >
+            {booking.type === 'INSTANT' ? <Zap className="h-3 w-3" aria-hidden /> : <Calendar className="h-3 w-3" aria-hidden />}
+            {booking.type || 'INSTANT'}
+          </span>
+        </div>
       </GlassPanel>
 
-      {/* Map Tracking */}
+      {/* 2. Prominent OTP Card (when worker is En Route or Started) */}
+      {(booking.status === 'EN_ROUTE' && displayStartOtp) ? (
+        booking.assignments?.length > 1 ? (
+          <GlassPanel className="border-brand/25 bg-brand/5 p-4">
+            <p className="mb-3 text-center text-xs font-bold uppercase tracking-wider text-brand">Start OTPs</p>
+            <div className="grid grid-cols-2 gap-3">
+              {booking.assignments.map((a) => (
+                <div key={a.labourId?._id || Math.random()} className="rounded-xl border border-brand/15 bg-white p-3 text-center shadow-sm">
+                  <p className="mb-1 truncate text-[10px] font-bold text-slate-500">{a.labourId?.fullName || 'Labour'}</p>
+                  <p className="text-xl font-black tracking-widest text-slate-900">{a.startOtp}</p>
+                </div>
+              ))}
+            </div>
+            <p className="mt-3 text-center text-xs font-semibold text-slate-600">Share these with the workers to start the job.</p>
+          </GlassPanel>
+        ) : (
+          <GlassPanel className="border-brand/25 bg-brand/5 p-4 text-center">
+            <p className="text-xs font-bold uppercase tracking-wider text-brand">Start OTP</p>
+            <p className="mt-1.5 text-3xl font-black tracking-[0.22em] text-slate-900">{displayStartOtp}</p>
+            <p className="mt-1 text-xs font-semibold text-slate-600">Share this code with your worker when they arrive.</p>
+          </GlassPanel>
+        )
+      ) : (booking.status === 'STARTED' && displayCompletionOtp) ? (
+        booking.assignments?.length > 1 ? (
+          <GlassPanel className="border-blue-600/25 bg-blue-50/90 p-4">
+            <p className="mb-3 text-center text-xs font-bold uppercase tracking-wider text-blue-700">Completion OTPs</p>
+            <div className="grid grid-cols-2 gap-3">
+              {booking.assignments.map((a) => (
+                <div key={a.labourId?._id || Math.random()} className="rounded-xl border border-blue-600/15 bg-white p-3 text-center shadow-sm">
+                  <p className="mb-1 truncate text-[10px] font-bold text-slate-500">{a.labourId?.fullName || 'Labour'}</p>
+                  <p className="text-xl font-black tracking-widest text-slate-900">{a.completionOtp}</p>
+                </div>
+              ))}
+            </div>
+            <p className="mt-3 text-center text-xs font-semibold text-slate-600">Share these with the workers once the job is completed.</p>
+          </GlassPanel>
+        ) : (
+          <GlassPanel className="border-blue-600/25 bg-blue-50/90 p-4 text-center">
+            <p className="text-xs font-bold uppercase tracking-wider text-blue-700">Completion OTP</p>
+            <p className="mt-1.5 text-3xl font-black tracking-[0.22em] text-slate-900">{displayCompletionOtp}</p>
+            <p className="mt-1 text-xs font-semibold text-slate-600">Share this code with your worker after work finishes.</p>
+          </GlassPanel>
+        )
+      ) : null}
+
+      {/* 3. Live Map Tracking */}
       {booking.status === 'EN_ROUTE' && labourLocation && (
         <GlassPanel className="overflow-hidden p-0">
-          <div className="border-b border-slate-100 bg-slate-50/80 px-4 py-2">
-            <p className="text-xs font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
-              <MapPin className="h-3.5 w-3.5 text-brand" /> Live Tracking
+          <div className="border-b border-slate-100 bg-slate-50/80 px-4 py-2.5">
+            <p className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-slate-500">
+              <MapPin className="h-3.5 w-3.5 text-brand" aria-hidden /> Live Worker Location
             </p>
           </div>
-          <div className="h-48 w-full bg-slate-100 relative">
+          <div className="relative h-48 w-full bg-slate-100">
             <iframe
               width="100%"
               height="100%"
@@ -203,62 +376,69 @@ export function JobTracking() {
         </GlassPanel>
       )}
 
-      {/* Booking Details */}
-      <GlassPanel className="p-4">
-        <p className="mb-3 text-xs font-bold uppercase tracking-wider text-slate-500">Booking Details</p>
-        <div className="space-y-2 text-sm text-slate-700">
-          <div className="flex justify-between">
-            <span className="font-semibold text-slate-500">Date</span>
-            <span className="font-medium text-slate-900">{booking.type === 'SCHEDULED' ? (booking.scheduledAt ? new Date(booking.scheduledAt).toLocaleDateString() : 'Today') : 'ASAP'}</span>
+      {/* 4. Assigned Worker Card */}
+      {labor && (
+        <GlassPanel className="overflow-hidden p-0">
+          <div className="border-b border-slate-100 bg-slate-50/80 px-4 py-2.5">
+            <p className="text-xs font-bold uppercase tracking-wider text-slate-500">Assigned Worker</p>
           </div>
-          {booking.type === 'SCHEDULED' ? (
-            <>
-              <div className="flex justify-between">
-                <span className="font-semibold text-slate-500">Start Time</span>
-                <span className="font-medium text-slate-900">{formatTime12(booking.timeSlot) || '10:00 AM'}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="font-semibold text-slate-500">End Time</span>
-                <span className="font-medium text-brand">
-                  {formatTime12(booking.endTime || calculateEndTime(booking.timeSlot, booking.durationMinutes || (booking.hours ? booking.hours * 60 : 60))) || 'N/A'}
-                </span>
-              </div>
-            </>
-          ) : (
-            <div className="flex justify-between">
-              <span className="font-semibold text-slate-500">Time</span>
-              <span className="font-medium text-slate-900">Earliest available</span>
+          <div className="flex items-center gap-3.5 p-4">
+            {(labor.profileImageUrl || labor.profilePic) ? (
+              <img
+                src={labor.profileImageUrl || labor.profilePic}
+                alt=""
+                className="h-14 w-14 rounded-2xl object-cover ring-2 ring-slate-100"
+              />
+            ) : (
+              <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-brand/10 text-brand">
+                <User className="h-7 w-7" />
+              </span>
+            )}
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-base font-extrabold text-slate-900">{labor.fullName || 'Worker'}</p>
+              <p className="mt-0.5 text-xs font-medium text-slate-500">Verified service professional</p>
             </div>
-          )}
-          <div className="flex flex-col">
-            <span className="font-semibold text-slate-500">Location</span>
-            <span className="text-right line-clamp-2 mt-0.5 text-slate-900 font-medium">{booking.address?.locationText}</span>
+            {labor.phone && (
+              <a
+                href={`tel:${labor.phone}`}
+                className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-brand px-3.5 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-brand/90"
+              >
+                <Phone className="h-3.5 w-3.5" aria-hidden />
+                Call
+              </a>
+            )}
           </div>
-          <div className="flex justify-between border-t border-slate-100 pt-2 font-bold text-slate-900 mt-2">
-            <span>Total Bill</span>
-            <span>₹{Math.round(booking.totalAmount || 0).toLocaleString('en-IN')}</span>
-          </div>
-        </div>
-      </GlassPanel>
+        </GlassPanel>
+      )}
 
-      {/* Progress Stepper */}
-      <GlassPanel className="p-5">
-        <ol className="space-y-3">
+      {/* 5. Progress Stepper */}
+      <GlassPanel className="p-4 sm:p-5">
+        <p className="mb-4 text-xs font-bold uppercase tracking-wider text-slate-500">Booking Progress</p>
+        <ol className="relative space-y-4">
           {BOOKING_STEPS.map((step, i) => {
             const done = i <= currentStepIndex
             const isCurrent = i === currentStepIndex
+            const isLast = i === BOOKING_STEPS.length - 1
             return (
               <motion.li
                 key={step.id}
                 initial={reduce ? false : { opacity: 0, x: -8 }}
                 animate={{ opacity: 1, x: 0 }}
-                transition={{ delay: i * 0.08 }}
-                className="flex items-center gap-4"
+                transition={{ delay: i * 0.06 }}
+                className="relative flex items-center gap-3.5"
               >
+                {!isLast && (
+                  <span
+                    className={`absolute left-[17px] top-9 h-4 w-0.5 ${
+                      i < currentStepIndex ? 'bg-brand' : 'bg-slate-200'
+                    }`}
+                    aria-hidden
+                  />
+                )}
                 <span
-                  className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-xs font-black shadow-sm transition ${
+                  className={`relative z-10 flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-xs font-black shadow-sm transition ${
                     done
-                      ? 'bg-brand text-white shadow-brand/30'
+                      ? 'bg-brand text-white shadow-brand/25'
                       : 'bg-slate-100 text-slate-400'
                   } ${isCurrent ? 'ring-4 ring-brand/20' : ''}`}
                 >
@@ -268,7 +448,7 @@ export function JobTracking() {
                   {step.label}
                 </span>
                 {isCurrent && (
-                  <span className="ml-auto rounded-full bg-brand/10 px-2 py-0.5 text-[10px] font-bold text-brand">
+                  <span className="ml-auto rounded-full bg-brand/10 px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wide text-brand">
                     Active
                   </span>
                 )}
@@ -278,97 +458,91 @@ export function JobTracking() {
         </ol>
       </GlassPanel>
 
-      {/* Laborer Details */}
-      {labor && (
-        <GlassPanel className="overflow-hidden p-0">
-          <div className="border-b border-slate-100 bg-slate-50/80 px-4 py-2">
-            <p className="text-xs font-bold uppercase tracking-wider text-slate-400">Assigned Labour</p>
-          </div>
-          <div className="flex items-center gap-4 p-4">
-            {labor.profilePic ? (
-              <img src={labor.profileImageUrl || `https://ui-avatars.com/api/?name=${encodeURIComponent(labor.fullName || 'W')}`} alt="" className="h-14 w-14 rounded-2xl object-cover ring-2 ring-white" />
-            ) : (
-              <span className="flex h-14 w-14 items-center justify-center rounded-2xl bg-brand/10 text-brand">
-                <User className="h-7 w-7" />
-              </span>
-            )}
-            <div className="min-w-0 flex-1">
-              <p className="text-base font-extrabold text-slate-900">{labor.fullName || 'Labour'}</p>
-              {labor.phone && (
-                <a href={`tel:${labor.phone}`} className="mt-1 flex items-center gap-1 text-sm font-semibold text-brand">
-                  <Phone className="h-3.5 w-3.5" aria-hidden />
-                  {labor.phone}
-                </a>
-              )}
-            </div>
-          </div>
-        </GlassPanel>
-      )}
-
-      {/* Booking Info */}
-      <GlassPanel className="p-4 text-sm">
-        <div className="flex justify-between">
-          <span className="text-slate-500">Booking ID</span>
-          <span className="font-mono font-bold text-slate-900">{booking._id?.slice(-8) || bookingId}</span>
+      {/* 6. Booking Details */}
+      <GlassPanel className="p-4 sm:p-5">
+        <div className="mb-3.5 flex items-center justify-between gap-2">
+          <p className="text-xs font-bold uppercase tracking-wider text-slate-500">Booking Details</p>
+          <span className="rounded-lg bg-slate-100 px-2 py-0.5 font-mono text-[11px] font-bold text-slate-600">
+            #{String(booking._id || bookingId).slice(-8).toUpperCase()}
+          </span>
         </div>
-        {booking.totalAmount && (
-          <div className="mt-2 flex justify-between">
-            <span className="text-slate-500">Total Amount</span>
-            <span className="font-bold text-brand">₹{booking.totalAmount}</span>
+        <div className="space-y-3 text-sm">
+          <div className="flex items-start justify-between gap-3">
+            <span className="font-semibold text-slate-500">Service</span>
+            <span className="text-right font-bold text-slate-900">{serviceTitle}</span>
           </div>
-        )}
-        {booking.paymentMethod && (
-          <div className="mt-2 flex justify-between">
-            <span className="text-slate-500">Payment</span>
-            <span className="font-bold text-slate-900">{booking.paymentMethod}</span>
+          <div className="flex items-center justify-between gap-3">
+            <span className="flex items-center gap-1.5 font-semibold text-slate-500">
+              <Calendar className="h-3.5 w-3.5 text-slate-400" aria-hidden />
+              Date
+            </span>
+            <span className="font-semibold text-slate-900">{scheduleDateLabel}</span>
           </div>
-        )}
+          <div className="flex items-center justify-between gap-3">
+            <span className="flex items-center gap-1.5 font-semibold text-slate-500">
+              <Clock className="h-3.5 w-3.5 text-slate-400" aria-hidden />
+              Time
+            </span>
+            <span className={`font-semibold ${booking.type === 'SCHEDULED' ? 'text-brand' : 'text-slate-900'}`}>
+              {timeRangeLabel}
+            </span>
+          </div>
+          {durationLabel && (
+            <div className="flex items-center justify-between gap-3">
+              <span className="font-semibold text-slate-500">Duration</span>
+              <span className="font-semibold text-slate-900">{durationLabel}</span>
+            </div>
+          )}
+          {Number(booking.quantity) > 1 && (
+            <div className="flex items-center justify-between gap-3">
+              <span className="flex items-center gap-1.5 font-semibold text-slate-500">
+                <Users className="h-3.5 w-3.5 text-slate-400" aria-hidden />
+                Workers
+              </span>
+              <span className="font-semibold text-slate-900">{booking.quantity}</span>
+            </div>
+          )}
+          <div className="rounded-xl border border-slate-100 bg-slate-50/80 p-3">
+            <p className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide text-slate-500">
+              <MapPin className="h-3.5 w-3.5 text-brand" aria-hidden />
+              Service Location
+            </p>
+            <p className="mt-1 text-xs font-medium leading-relaxed text-slate-700">
+              {booking.address?.locationText || 'Address unavailable'}
+            </p>
+          </div>
+        </div>
       </GlassPanel>
 
-      {/* OTP Display for Customer */}
-      {(booking.status === 'EN_ROUTE' && displayStartOtp) ? (
-        booking.assignments?.length > 1 ? (
-          <GlassPanel className="border-brand/20 bg-brand/5 p-4">
-            <p className="text-xs font-bold uppercase tracking-wider text-brand text-center mb-3">Start OTPs</p>
-            <div className="grid grid-cols-2 gap-3">
-              {booking.assignments.map(a => (
-                <div key={a.labourId?._id || Math.random()} className="bg-white p-3 rounded-xl border border-brand/10 text-center shadow-sm">
-                  <p className="text-[10px] font-bold text-slate-500 mb-1 truncate">{a.labourId?.fullName || 'Labour'}</p>
-                  <p className="text-xl font-black tracking-widest text-slate-900">{a.startOtp}</p>
-                </div>
-              ))}
+      {/* 7. Payment Summary */}
+      <GlassPanel className="p-4 sm:p-5 text-sm">
+        <p className="mb-3 text-xs font-bold uppercase tracking-wider text-slate-500">Payment Summary</p>
+        <div className="space-y-2.5">
+          <div className="flex items-center justify-between">
+            <span className="font-semibold text-slate-500">Total Bill</span>
+            <span className="text-base font-black text-slate-900">
+              ₹{Math.round(booking.totalAmount || 0).toLocaleString('en-IN')}
+            </span>
+          </div>
+          {Number(booking.walletAmountUsed) > 0 && (
+            <div className="flex items-center justify-between text-emerald-700">
+              <span className="font-semibold">Wallet Applied</span>
+              <span className="font-bold">−₹{Math.round(booking.walletAmountUsed).toLocaleString('en-IN')}</span>
             </div>
-            <p className="mt-3 text-xs font-semibold text-slate-600 text-center">Share these with the workers to start the job.</p>
-          </GlassPanel>
-        ) : (
-          <GlassPanel className="border-brand/20 bg-brand/5 p-4 text-center">
-            <p className="text-xs font-bold uppercase tracking-wider text-brand">Start OTP</p>
-            <p className="mt-2 text-3xl font-black tracking-[0.2em] text-slate-900">{displayStartOtp}</p>
-            <p className="mt-1 text-xs font-semibold text-slate-600">Share this with the worker to start the job.</p>
-          </GlassPanel>
-        )
-      ) : (booking.status === 'STARTED' && displayCompletionOtp) ? (
-        booking.assignments?.length > 1 ? (
-          <GlassPanel className="border-blue-600/20 bg-blue-50 p-4">
-            <p className="text-xs font-bold uppercase tracking-wider text-blue-600 text-center mb-3">Completion OTPs</p>
-            <div className="grid grid-cols-2 gap-3">
-              {booking.assignments.map(a => (
-                <div key={a.labourId?._id || Math.random()} className="bg-white p-3 rounded-xl border border-blue-600/10 text-center shadow-sm">
-                  <p className="text-[10px] font-bold text-slate-500 mb-1 truncate">{a.labourId?.fullName || 'Labour'}</p>
-                  <p className="text-xl font-black tracking-widest text-slate-900">{a.completionOtp}</p>
-                </div>
-              ))}
+          )}
+          {booking.paymentMethod && (
+            <div className="flex items-center justify-between border-t border-slate-100 pt-2.5">
+              <span className="flex items-center gap-1.5 font-semibold text-slate-500">
+                <CreditCard className="h-3.5 w-3.5 text-slate-400" aria-hidden />
+                Payment Method
+              </span>
+              <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-extrabold text-slate-800">
+                {booking.paymentMethod}
+              </span>
             </div>
-            <p className="mt-3 text-xs font-semibold text-slate-600 text-center">Share these with the workers when the job is completed.</p>
-          </GlassPanel>
-        ) : (
-          <GlassPanel className="border-blue-600/20 bg-blue-50 p-4 text-center">
-            <p className="text-xs font-bold uppercase tracking-wider text-blue-600">Completion OTP</p>
-            <p className="mt-2 text-3xl font-black tracking-[0.2em] text-slate-900">{displayCompletionOtp}</p>
-            <p className="mt-1 text-xs font-semibold text-slate-600">Share this with the worker when the job is completed.</p>
-          </GlassPanel>
-        )
-      ) : null}
+          )}
+        </div>
+      </GlassPanel>
 
       {/* Review Modal */}
       <BookingReviewModal

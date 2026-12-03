@@ -476,6 +476,7 @@ export function AppProfilePage() {
       icon: CalendarClock,
       label: user?.role === USER_ROLES.CONTRACTOR ? 'Bookings & requests' : 'Bookings',
     })
+    quickLinks.push({ to: '/app/wallet', icon: Wallet, label: 'Wallet' })
   }
   if (user?.role === USER_ROLES.CONTRACTOR) {
     quickLinks.push({ to: '/app/billing', icon: FileText, label: 'Billing & contracts' })

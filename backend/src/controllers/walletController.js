@@ -1,4 +1,5 @@
 import { notifyAdmins } from '../services/notificationService.js'
+import { emitToAdmins, emitToUser } from '../socket.js'
 import { Wallet } from '../models/Wallet.js'
 import { WalletTransaction } from '../models/WalletTransaction.js'
 import { SystemSetting } from '../models/SystemSetting.js'
@@ -247,6 +248,9 @@ export const clearAdminDues = asyncHandler(async (req, res) => {
 
 
 
+const ACCOUNT_NUMBER_REGEX = /^\d{9,18}$/
+const IFSC_REGEX = /^[A-Z]{4}0[A-Z0-9]{6}$/
+
 export const requestWithdrawal = asyncHandler(async (req, res) => {
   const { amount, bankDetails } = req.body
   const numAmount = Number(amount)
@@ -256,9 +260,27 @@ export const requestWithdrawal = asyncHandler(async (req, res) => {
   }
 
   const { accountNumber, ifscCode, accountHolderName, bankName, qrCodeUrl } = bankDetails || {}
+  const cleanAccountNumber = String(accountNumber || '').trim()
+  const cleanIfsc = String(ifscCode || '').trim().toUpperCase()
+  const cleanHolder = String(accountHolderName || '').trim()
+  const cleanBank = String(bankName || '').trim()
 
-  if (!accountNumber || !ifscCode || !accountHolderName || !bankName) {
+  if (!cleanAccountNumber || !cleanIfsc || !cleanHolder || !cleanBank) {
     return sendError(res, { message: 'Incomplete bank details', statusCode: HTTP_STATUS.BAD_REQUEST })
+  }
+  if (!ACCOUNT_NUMBER_REGEX.test(cleanAccountNumber)) {
+    return sendError(res, {
+      message: 'Account number must be 9 to 18 digits (numbers only).',
+      statusCode: HTTP_STATUS.BAD_REQUEST,
+      code: 'INVALID_ACCOUNT_NUMBER',
+    })
+  }
+  if (!IFSC_REGEX.test(cleanIfsc)) {
+    return sendError(res, {
+      message: 'Invalid IFSC code format (expected 11 characters, e.g. SBIN0001234).',
+      statusCode: HTTP_STATUS.BAD_REQUEST,
+      code: 'INVALID_IFSC_CODE',
+    })
   }
 
   const session = await mongoose.startSession()
@@ -284,7 +306,13 @@ export const requestWithdrawal = asyncHandler(async (req, res) => {
     const request = await WithdrawalRequest.create([{
       labourId: req.user._id,
       amount: numAmount,
-      bankDetails: { accountNumber, ifscCode, accountHolderName, bankName, qrCodeUrl },
+      bankDetails: {
+        accountNumber: cleanAccountNumber,
+        ifscCode: cleanIfsc,
+        accountHolderName: cleanHolder,
+        bankName: cleanBank,
+        qrCodeUrl,
+      },
       status: 'PENDING'
     }], { session })
 
@@ -294,6 +322,8 @@ export const requestWithdrawal = asyncHandler(async (req, res) => {
       body: `${req.user.fullName || 'A labourer'} requested a withdrawal of ₹${numAmount}.`,
       data: { type: 'admin_new_withdrawal', requestId: String(request[0]._id), url: '/admin/labour-wallet' },
     })
+    emitToAdmins('WITHDRAWAL_REQUEST_CREATED', { request: request[0] })
+    emitToUser(req.user._id, 'WALLET_UPDATED', { reason: 'withdrawal_requested', requestId: String(request[0]._id) })
     return sendSuccess(res, { message: 'Withdrawal request submitted successfully', data: { request: request[0], wallet } })
   } catch (error) {
     await session.abortTransaction()

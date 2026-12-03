@@ -63,6 +63,13 @@ export function NotificationList({ items, onRead }) {
               type="button"
               onClick={() => {
                 if (unread) onRead?.(n._id)
+                if (n.type === 'booking_received' && n.data?.bookingId) {
+                  window.dispatchEvent(
+                    new CustomEvent('kaam-open-broadcast', {
+                      detail: { bookingId: n.data.bookingId },
+                    }),
+                  )
+                }
                 if (n.url) navigate(n.url)
               }}
               className="block w-full text-left"

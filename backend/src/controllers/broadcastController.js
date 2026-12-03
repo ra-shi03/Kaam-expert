@@ -10,6 +10,7 @@ import {
   checkCashJobEligibility,
   getCashWalletSettings,
   perLabourCashCut,
+  refundBookingWalletUsage,
   summarizeWallet,
 } from '../services/walletService.js'
 
@@ -297,8 +298,9 @@ export const acceptBroadcast = asyncHandler(async (req, res) => {
 
   // Notify customer
   import('../socket.js')
-    .then(({ emitToUser, getIo }) => {
+    .then(({ emitToAdmins, emitToUser, getIo }) => {
       emitToUser(booking.userId, 'BOOKING_ACCEPTED', { bookingId: booking._id, laborId: labour._id, quantity: booking.quantity, acceptedCount: booking.acceptedLabourIds.length })
+      emitToAdmins('ADMIN_BOOKINGS_UPDATED', { bookingId: booking._id, action: 'accepted', status: booking.status, paymentMethod: booking.paymentMethod })
       
       if (booking.status === 'ACCEPTED') {
         const io = getIo()
@@ -394,23 +396,31 @@ export const rejectBroadcast = asyncHandler(async (req, res) => {
             { new: true }
           )
 
-      if (failed) notifyBookingFailed(booking, 'All available labourers declined')
-      else if (partial) notifyBookingAccepted(partial, { partial: true, acceptedCount: partial.acceptedLabourIds.length })
+      if (failed) {
+        if (failed.walletAmountUsed > 0) {
+          await refundBookingWalletUsage(failed._id).catch((err) =>
+            console.error(`[WALLET] Failed to refund booking ${failed._id}:`, err?.message || err),
+          )
+        }
+        notifyBookingFailed(booking, 'All available labourers declined')
+      } else if (partial) notifyBookingAccepted(partial, { partial: true, acceptedCount: partial.acceptedLabourIds.length })
 
       if (failed || partial) {
         import('../socket.js')
-          .then(({ emitToUser, getIo }) => {
+          .then(({ emitToAdmins, emitToUser, getIo }) => {
             if (failed) {
               emitToUser(booking.userId, 'BOOKING_FAILED', {
                 bookingId: booking._id,
                 reason: 'All available labourers declined',
               })
+              emitToAdmins('ADMIN_BOOKINGS_UPDATED', { bookingId: booking._id, action: 'failed', status: 'FAILED' })
             } else {
               emitToUser(booking.userId, 'BOOKING_ACCEPTED', {
                 bookingId: booking._id,
                 partial: true,
                 acceptedCount: partial.acceptedLabourIds.length,
               })
+              emitToAdmins('ADMIN_BOOKINGS_UPDATED', { bookingId: booking._id, action: 'accepted', status: partial.status })
             }
             const io = getIo()
             if (io) io.emit('BOOKING_EXPIRED', { bookingId: booking._id })
@@ -437,7 +447,7 @@ export const getPendingBroadcasts = asyncHandler(async (req, res) => {
   const bookings = await Booking.find({
     _id: { $in: bookingIds },
     status: 'BROADCASTING',
-  }).select('_id type scheduledAt').lean()
+  }).select('_id type scheduledAt createdAt').lean()
 
   const liveById = {}
   bookings.forEach((b) => {
@@ -457,12 +467,16 @@ export const getPendingBroadcasts = asyncHandler(async (req, res) => {
     .filter((l) => liveById[String(l.bookingId)])
     .map((l) => {
       const booking = liveById[String(l.bookingId)]
+      const baseTimeoutMs = getBroadcastTimeoutMs(booking)
+      const isInstant = (l.payload?.type || booking.type) !== 'SCHEDULED'
+      const elapsedMs = booking.createdAt ? Math.max(0, Date.now() - new Date(booking.createdAt).getTime()) : 0
+      const remainingMs = isInstant ? Math.max(5000, baseTimeoutMs - elapsedMs) : baseTimeoutMs
       return {
         ...(l.payload || {}),
         bookingId: l.bookingId,
         type: l.payload?.type || booking.type,
         scheduledAt: l.payload?.scheduledAt || booking.scheduledAt,
-        timeoutMs: getBroadcastTimeoutMs(booking),
+        timeoutMs: remainingMs,
       }
     })
 

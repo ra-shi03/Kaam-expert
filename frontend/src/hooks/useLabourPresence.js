@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
+import { updateLabourStatus } from '../api/locationApi.js'
+import { store } from '../store/index.js'
 
 const PRESENCE_KEY = 'lc-labour-presence'
 const EVENT = 'lc-labour-presence'
@@ -31,6 +33,9 @@ export function useLabourPresence() {
   const setOnline = useCallback((next) => {
     writeLabourPresenceOnline(next)
     setOnlineState(next)
+    if (store.getState()?.auth?.token) {
+      updateLabourStatus(next ? 'available' : 'offline').catch(() => {})
+    }
   }, [])
 
   const toggle = useCallback(() => {

@@ -1,126 +1,204 @@
 import React from 'react'
+import { getInvoiceBreakdown } from '../../lib/invoicePdf.js'
 
 export default function InvoicePrintView({ data }) {
   if (!data) return null
   const { invoice, booking } = data
+  const {
+    originalAmount,
+    discount,
+    discountLabel,
+    subtotal,
+    platformFee,
+    taxes,
+    totalAmount,
+    walletUsed,
+    netPaid,
+  } = getInvoiceBreakdown({ invoice, booking })
 
   const clientName = booking?.userId?.fullName || 'Client'
   const clientEmail = booking?.userId?.email || ''
   const clientPhone = booking?.userId?.phone || ''
-  
+  const locationText = booking?.address?.locationText || ''
+
   const invoiceNumber = invoice?.invoiceNumber || 'INV-000000'
-  const date = new Date(invoice?.createdAt || Date.now()).toLocaleDateString('en-IN')
+  const issuedDate = invoice?.issuedAt || invoice?.createdAt || booking?.createdAt || Date.now()
+  const date = new Date(issuedDate).toLocaleDateString('en-IN', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+  })
+
+  const workerNames =
+    booking?.assignments?.length > 0
+      ? booking.assignments.map((a) => a.labourId?.fullName).filter(Boolean).join(', ')
+      : booking?.laborId?.fullName || ''
+
+  const lines =
+    Array.isArray(invoice?.lines) && invoice.lines.length > 0
+      ? invoice.lines
+      : [
+          {
+            description: `Service - ${booking?.serviceId?.name || 'Booking Service'}`,
+            billableUnits: booking?.quantity || 1,
+            ratePerUnit: subtotal,
+            amount: subtotal,
+          },
+        ]
 
   return (
-    <div className="bg-white text-black p-6 print:px-8 print:py-4 mx-auto w-full min-h-[297mm]">
-      {/* Header */}
-      <div className="flex justify-between items-start border-b-2 border-gray-200 pb-6 mb-8">
+    <div className="bg-white text-slate-900 mx-auto w-full min-h-[297mm] [print-color-adjust:exact]">
+      {/* Branded Navy Header matching PDF & Customer App Invoice */}
+      <div className="bg-[#002b5c] text-white px-10 py-8 flex justify-between items-start">
         <div>
-          <h1 className="text-4xl font-bold text-gray-900 tracking-tighter">INVOICE</h1>
-          <p className="text-sm text-gray-500 mt-1">Invoice #{invoiceNumber}</p>
-          <p className="text-sm text-gray-500">Date: {date}</p>
+          <h1 className="text-2xl font-black tracking-tight">KAAMEXPERT</h1>
+          <p className="text-xs text-blue-100/85 mt-1">Verified Workforce &amp; Home Services</p>
+          <p className="text-[11px] text-blue-200/80 mt-2">123 Tech Park, Phase 1, Mumbai, Maharashtra 400001</p>
+          <p className="text-[11px] text-blue-200/80">GSTIN: 27AABCT1234F1Z5</p>
         </div>
         <div className="text-right">
-          <h2 className="text-xl font-bold text-gray-800">Kaam Expert Platform</h2>
-          <p className="text-sm text-gray-600 mt-1">123 Tech Park, Phase 1</p>
-          <p className="text-sm text-gray-600">Mumbai, Maharashtra 400001</p>
-          <p className="text-sm text-gray-600">GSTIN: 27AABCT1234F1Z5</p>
+          <p className="text-xl font-black tracking-wide uppercase">Tax Invoice</p>
+          <p className="font-mono text-sm font-bold text-blue-100 mt-1.5">Invoice #{invoiceNumber}</p>
+          <p className="text-xs text-blue-200/85 mt-0.5">Date: {date}</p>
         </div>
       </div>
 
-      {/* Bill To */}
-      <div className="mb-10">
-        <h3 className="text-sm font-semibold text-gray-400 uppercase tracking-wider mb-3">Bill To:</h3>
-        <p className="text-lg font-medium text-gray-800">{clientName}</p>
-        {clientEmail && <p className="text-sm text-gray-600">{clientEmail}</p>}
-        {clientPhone && <p className="text-sm text-gray-600">+91 {clientPhone}</p>}
-        {booking?.contractorInfo?.companyName && (
-          <p className="text-sm text-gray-600 mt-1 font-medium">{booking.contractorInfo.companyName}</p>
-        )}
-      </div>
+      <div className="px-10 py-8">
+        {/* Bill To & Booking Meta */}
+        <div className="grid grid-cols-2 gap-8 pb-6 mb-6 border-b border-slate-200">
+          <div>
+            <h3 className="text-[11px] font-bold text-slate-400 uppercase tracking-wider mb-2">Bill To</h3>
+            <p className="text-base font-extrabold text-slate-900">{clientName}</p>
+            {clientPhone ? <p className="text-xs text-slate-600 mt-0.5">+91 {clientPhone}</p> : null}
+            {clientEmail ? <p className="text-xs text-slate-600 mt-0.5">{clientEmail}</p> : null}
+            {booking?.contractorInfo?.companyName ? (
+              <p className="text-xs text-slate-700 mt-1 font-semibold">{booking.contractorInfo.companyName}</p>
+            ) : null}
+            {locationText ? <p className="text-xs text-slate-500 mt-1.5 leading-relaxed">{locationText}</p> : null}
+          </div>
 
-      {/* Table */}
-      <table className="w-full mb-10 text-left">
-        <thead>
-          <tr className="border-b-2 border-gray-900">
-            <th className="py-3 text-sm font-semibold text-gray-700 w-1/2">Description</th>
-            <th className="py-3 text-sm font-semibold text-gray-700">Quantity</th>
-            <th className="py-3 text-sm font-semibold text-gray-700">Rate</th>
-            <th className="py-3 text-sm font-semibold text-gray-700 text-right">Amount</th>
-          </tr>
-        </thead>
-        <tbody>
-          {(invoice?.lines || []).map((line, idx) => {
-            let relevantAssignments = []
-            let actualDescription = line.description
-            
-            if (booking?.assignments?.length > 0) {
-              // Map invoice line directly to the contractor service at the same index
-              const matchedService = booking.contractorInfo?.services?.[idx]
-              
-              if (matchedService && matchedService.serviceId) {
-                const targetId = matchedService.serviceId._id || matchedService.serviceId
-                relevantAssignments = booking.assignments.filter(a => String(a.serviceId) === String(targetId))
-                
-                // If invoice saved generic name, try to show the actual service name
-                if (line.description === 'Service - Contractor Service' && matchedService.serviceId.name) {
-                  actualDescription = `Service - ${matchedService.serviceId.name}`
-                }
-              } else {
-                relevantAssignments = booking.assignments
-              }
-            }
-            
-            return (
-              <tr key={idx} className="border-b border-gray-200">
-                <td className="py-4 text-sm text-gray-800">
-                  <p className="font-medium">{actualDescription}</p>
-                  <p className="text-xs text-gray-500 mt-1 max-w-[300px] whitespace-normal">
-                    Duration: {booking?.selectedSlotLabel || `${booking?.hours || 1} hrs`}
-                    {booking?.extraSlotLabel && ` (+${booking.extraSlotLabel} extra)`}
-                  </p>
-                  <p className="text-xs text-gray-500 mt-0.5 max-w-[300px] whitespace-normal">
-                    Labour: {relevantAssignments.length > 0 
-                      ? relevantAssignments.map(a => a.labourId?.fullName).filter(Boolean).join(', ') 
-                      : (booking?.laborId?.fullName || (booking?.quantity > 1 ? `${booking.quantity} Labours` : 'Assigned Labour'))
-                    }
-                  </p>
-                </td>
-                <td className="py-4 text-sm text-gray-800">{line.billableUnits || 1}</td>
-              <td className="py-4 text-sm text-gray-800">₹{(line.ratePerUnit || 0).toLocaleString('en-IN')}</td>
-              <td className="py-4 text-sm text-gray-800 text-right">₹{(line.amount || 0).toLocaleString('en-IN')}</td>
+          <div className="text-right">
+            <h3 className="text-[11px] font-bold text-slate-400 uppercase tracking-wider mb-2">Payment &amp; Status</h3>
+            <p className="text-sm font-extrabold text-emerald-700">
+              {booking?.paymentStatus || 'PAID'} · {booking?.paymentMethod || 'ONLINE'}
+            </p>
+            {booking?.type || booking?.bookingType ? (
+              <p className="text-xs text-slate-600 mt-1">Booking Type: {booking.type || booking.bookingType}</p>
+            ) : null}
+            {booking?.selectedSlotLabel || booking?.hours ? (
+              <p className="text-xs text-slate-600 mt-0.5">
+                Duration: {booking?.selectedSlotLabel || `${booking?.hours || 1} hrs`}
+                {booking?.extraSlotLabel ? ` (+${booking.extraSlotLabel} extra)` : ''}
+              </p>
+            ) : null}
+            {workerNames ? <p className="text-xs text-slate-600 mt-0.5">Professional: {workerNames}</p> : null}
+          </div>
+        </div>
+
+        {/* Line Items Table */}
+        <table className="w-full mb-8 text-left border-collapse">
+          <thead>
+            <tr className="bg-slate-100 text-[11px] font-bold uppercase tracking-wider text-slate-600">
+              <th className="py-3 px-4 w-1/2 rounded-l-lg">Description</th>
+              <th className="py-3 px-4 text-right">Qty</th>
+              <th className="py-3 px-4 text-right">Rate</th>
+              <th className="py-3 px-4 text-right rounded-r-lg">Amount</th>
             </tr>
-            )
-          })}
-        </tbody>
-      </table>
+          </thead>
+          <tbody className="divide-y divide-slate-100">
+            {lines.map((line, idx) => {
+              let relevantAssignments = []
+              let actualDescription = line.description
 
-      {/* Totals */}
-      <div className="flex justify-end">
-        <div className="w-1/2">
-          <div className="flex justify-between py-2 text-sm text-gray-600 border-b border-gray-100">
-            <span>Subtotal</span>
-            <span>₹{(invoice?.subtotal || 0).toLocaleString('en-IN')}</span>
-          </div>
-          <div className="flex justify-between py-2 text-sm text-gray-600 border-b border-gray-100">
-            <span>Platform Fee</span>
-            <span>₹{(booking?.platformFee || 0).toLocaleString('en-IN')}</span>
-          </div>
-          <div className="flex justify-between py-2 text-sm text-gray-600 border-b border-gray-100">
-            <span>GST (18%)</span>
-            <span>₹{(invoice?.gstTotal || 0).toLocaleString('en-IN')}</span>
-          </div>
-          <div className="flex justify-between py-4 text-lg font-bold text-gray-900 border-b-2 border-gray-900">
-            <span>Total Amount</span>
-            <span>₹{(invoice?.total || booking?.totalAmount || 0).toLocaleString('en-IN')}</span>
+              if (booking?.assignments?.length > 0) {
+                const matchedService = booking.contractorInfo?.services?.[idx]
+                if (matchedService && matchedService.serviceId) {
+                  const targetId = matchedService.serviceId._id || matchedService.serviceId
+                  relevantAssignments = booking.assignments.filter((a) => String(a.serviceId) === String(targetId))
+                  if (line.description === 'Service - Contractor Service' && matchedService.serviceId.name) {
+                    actualDescription = `Service - ${matchedService.serviceId.name}`
+                  }
+                } else {
+                  relevantAssignments = booking.assignments
+                }
+              }
+
+              const lineLabour =
+                relevantAssignments.length > 0
+                  ? relevantAssignments.map((a) => a.labourId?.fullName).filter(Boolean).join(', ')
+                  : booking?.laborId?.fullName || (booking?.quantity > 1 ? `${booking.quantity} Labours` : '')
+
+              return (
+                <tr key={idx}>
+                  <td className="py-3.5 px-4 text-sm text-slate-900">
+                    <p className="font-bold">{actualDescription}</p>
+                    {lineLabour ? <p className="text-xs text-slate-500 mt-0.5">Labour: {lineLabour}</p> : null}
+                  </td>
+                  <td className="py-3.5 px-4 text-right text-sm text-slate-700">{line.billableUnits || 1}</td>
+                  <td className="py-3.5 px-4 text-right text-sm text-slate-700">₹{Math.round(line.ratePerUnit || 0).toLocaleString('en-IN')}</td>
+                  <td className="py-3.5 px-4 text-right text-sm font-bold text-slate-900">₹{Math.round(line.amount || 0).toLocaleString('en-IN')}</td>
+                </tr>
+              )
+            })}
+          </tbody>
+        </table>
+
+        {/* Totals */}
+        <div className="flex justify-end">
+          <div className="w-full max-w-xs rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-2 text-xs">
+            {discount > 0 ? (
+              <>
+                <div className="flex justify-between text-slate-600">
+                  <span>Original Amount</span>
+                  <span className="font-semibold text-slate-900">₹{Math.round(originalAmount).toLocaleString('en-IN')}</span>
+                </div>
+                <div className="flex justify-between font-semibold text-emerald-700">
+                  <span>Offer {discountLabel ? `(${discountLabel})` : 'Discount'}</span>
+                  <span>-₹{Math.round(discount).toLocaleString('en-IN')}</span>
+                </div>
+                <div className="flex justify-between text-slate-600 border-t border-slate-200/70 pt-1.5">
+                  <span>Subtotal (After Offer)</span>
+                  <span className="font-semibold text-slate-900">₹{Math.round(subtotal).toLocaleString('en-IN')}</span>
+                </div>
+              </>
+            ) : (
+              <div className="flex justify-between text-slate-600">
+                <span>Subtotal</span>
+                <span className="font-semibold text-slate-900">₹{Math.round(subtotal).toLocaleString('en-IN')}</span>
+              </div>
+            )}
+            <div className="flex justify-between text-slate-600">
+              <span>Platform Fee</span>
+              <span className="font-semibold text-slate-900">₹{Math.round(platformFee).toLocaleString('en-IN')}</span>
+            </div>
+            <div className="flex justify-between text-slate-600">
+              <span>Taxes / GST</span>
+              <span className="font-semibold text-slate-900">₹{Math.round(taxes).toLocaleString('en-IN')}</span>
+            </div>
+            <div className="flex justify-between border-t border-slate-300 pt-2 text-sm font-extrabold text-slate-900">
+              <span>Total Amount</span>
+              <span className="text-[#002b5c]">₹{Math.round(totalAmount).toLocaleString('en-IN')}</span>
+            </div>
+            {walletUsed > 0 ? (
+              <>
+                <div className="flex justify-between font-semibold text-emerald-700">
+                  <span>Referral / Wallet Applied</span>
+                  <span>-₹{Math.round(walletUsed).toLocaleString('en-IN')}</span>
+                </div>
+                <div className="flex justify-between border-t border-slate-300 pt-2 text-sm font-black text-slate-900">
+                  <span>Net Paid</span>
+                  <span className="text-emerald-700">₹{Math.round(netPaid).toLocaleString('en-IN')}</span>
+                </div>
+              </>
+            ) : null}
           </div>
         </div>
-      </div>
 
-      {/* Footer */}
-      <div className="mt-16 pt-8 border-t border-gray-200 text-center text-sm text-gray-500">
-        <p>Thank you for choosing Kaam Expert.</p>
-        <p className="mt-1">This is a computer generated invoice and does not require a physical signature.</p>
+        {/* Footer */}
+        <div className="mt-14 pt-6 border-t border-slate-200 text-xs text-slate-500">
+          <p className="font-bold text-slate-700">Thank you for choosing KaamExpert.</p>
+          <p className="mt-1">This is a computer-generated invoice and does not require a physical signature.</p>
+        </div>
       </div>
     </div>
   )

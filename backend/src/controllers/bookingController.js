@@ -10,8 +10,10 @@ import { asyncHandler } from '../utils/asyncHandler.js'
 import { HTTP_STATUS, sendError, sendSuccess } from '../utils/apiResponse.js'
 import { parseISTDateTime, calculateEndTime } from '../utils/dateHelper.js'
 import { qualifyReferralsInBackground } from '../services/referralService.js'
-import { creditEarnings, settleCashBooking } from '../services/walletService.js'
+import { creditEarnings, debitBookingWallet, refundBookingWalletUsage, runInTransaction, settleCashBooking, summarizeWallet } from '../services/walletService.js'
+import { Wallet } from '../models/Wallet.js'
 import { sendNotificationToUser } from '../utils/pushNotificationHelper.js'
+import { emitToAdmins, emitToUser } from '../socket.js'
 
 /**
  * Resolve price for a specific slot duration.
@@ -307,6 +309,15 @@ export const calculateBill = asyncHandler(async (req, res) => {
 
   const computedEndTime = timeSlot && durationMinutes ? calculateEndTime(timeSlot, durationMinutes) : ''
 
+  let walletAvailable = 0
+  if (req.user?._id) {
+    const userWallet = await Wallet.findOne({ userId: req.user._id }).lean()
+    walletAvailable = summarizeWallet(userWallet).withdrawable
+  }
+  const wantWallet = Boolean(req.body.useWallet)
+  const walletApplied = wantWallet ? Math.min(walletAvailable, totalAmount) : 0
+  const payableAmount = Math.max(0, totalAmount - walletApplied)
+
   return sendSuccess(res, {
     data: {
       durationMinutes,
@@ -322,6 +333,9 @@ export const calculateBill = asyncHandler(async (req, res) => {
       platformFee,
       taxes,
       totalAmount,
+      walletAvailable,
+      walletApplied,
+      payableAmount,
       commissionAmount,
       laborShare: basePrice - commissionAmount,
       paymentModes: settings.paymentModes || { cashEnabled: true, onlineEnabled: true },
@@ -555,45 +569,79 @@ export const createBooking = asyncHandler(async (req, res) => {
   const bookingTimeSlot = type === 'SCHEDULED' ? timeSlot : (timeSlot || instantStartStr)
   const bookingEndTime = endTime || (bookingTimeSlot ? calculateEndTime(bookingTimeSlot, durationMinutes) : undefined)
 
-  const booking = await Booking.create({
-    userId: req.user._id,
-    subcategoryId: service.subcategoryId,
-    serviceId: service._id,
-    type,
-    scheduledAt: type === 'SCHEDULED' ? parseISTDateTime(scheduledAt, timeSlot) : undefined,
-    timeSlot: bookingTimeSlot,
-    endTime: bookingEndTime,
-    images: Array.isArray(imageNames) ? imageNames : [],
-    notes,
-    hours,               // backward compat (= durationMinutes / 60)
-    durationMinutes,     // new primary field
-    selectedSlotLabel,   // "30 Minutes", "Half Day (6 hrs)", etc.
-    slotPriceSnapshot,   // per-worker slot price at booking time
-    durationKind,        // auto from slot tag
-    quantity: totalQuantity,
-    contractorInfo,
-    subTotal,
-    maxHourDiscount,
-    zoneDiscount,
-    discount: totalDiscount,
-    discountLabel: req.body.zoneDiscountLabel || zoneDiscountLabel || '',
-    address: {
-      locationText,
-      coordinates: {
-        type: 'Point',
-        coordinates: [parseFloat(lng), parseFloat(lat)],
-      },
-    },
-    basePrice,
-    platformFee,
-    taxes,
-    totalAmount,
-    commissionAmount,
-    laborShare,
-    paymentMethod,
-    status: 'CREATED',
-    startOtp,
-    completionOtp,
+  const useWallet = Boolean(req.body.useWallet)
+
+  const booking = await runInTransaction(async (session) => {
+    let walletAmountUsed = 0
+    if (useWallet && totalAmount > 0) {
+      const userWallet = await Wallet.findOne({ userId: req.user._id }).session(session)
+      const available = summarizeWallet(userWallet).withdrawable
+      walletAmountUsed = Math.min(available, totalAmount)
+    }
+
+    const payableRemaining = Math.max(0, totalAmount - walletAmountUsed)
+    const initialPaymentStatus = payableRemaining === 0 && totalAmount > 0 ? 'PAID' : 'PENDING'
+
+    const [created] = await Booking.create(
+      [
+        {
+          userId: req.user._id,
+          subcategoryId: service.subcategoryId,
+          serviceId: service._id,
+          type,
+          scheduledAt: type === 'SCHEDULED' ? parseISTDateTime(scheduledAt, timeSlot) : undefined,
+          timeSlot: bookingTimeSlot,
+          endTime: bookingEndTime,
+          images: Array.isArray(imageNames) ? imageNames : [],
+          notes,
+          hours,               // backward compat (= durationMinutes / 60)
+          durationMinutes,     // new primary field
+          selectedSlotLabel,   // "30 Minutes", "Half Day (6 hrs)", etc.
+          slotPriceSnapshot,   // per-worker slot price at booking time
+          durationKind,        // auto from slot tag
+          quantity: totalQuantity,
+          contractorInfo,
+          subTotal,
+          maxHourDiscount,
+          zoneDiscount,
+          discount: totalDiscount,
+          discountLabel: req.body.zoneDiscountLabel || zoneDiscountLabel || '',
+          address: {
+            locationText,
+            coordinates: {
+              type: 'Point',
+              coordinates: [parseFloat(lng), parseFloat(lat)],
+            },
+          },
+          basePrice,
+          platformFee,
+          taxes,
+          totalAmount,
+          walletAmountUsed,
+          commissionAmount,
+          laborShare,
+          paymentMethod,
+          paymentStatus: initialPaymentStatus,
+          status: 'CREATED',
+          startOtp,
+          completionOtp,
+        },
+      ],
+      { session },
+    )
+
+    if (walletAmountUsed > 0) {
+      const jobRef = String(created._id).slice(-6).toUpperCase()
+      await debitBookingWallet({
+        userId: req.user._id,
+        amount: walletAmountUsed,
+        referenceId: created._id,
+        description: `Applied wallet balance to booking #${jobRef}`,
+        session,
+      })
+    }
+
+    return created
   })
 
 
@@ -632,6 +680,13 @@ export const createBooking = asyncHandler(async (req, res) => {
       }).catch(err => console.error('Update savedAddress error:', err))
     })
   }
+
+  emitToAdmins('ADMIN_BOOKINGS_UPDATED', {
+    bookingId: booking._id,
+    action: 'created',
+    paymentMethod: booking.paymentMethod,
+    status: booking.status,
+  })
 
   return sendSuccess(res, { message: 'Booking created successfully', statusCode: HTTP_STATUS.CREATED, data: { booking } })
 })
@@ -745,6 +800,12 @@ export const updatePaymentMethod = asyncHandler(async (req, res) => {
   booking.paymentMethod = paymentMethod
   await booking.save()
 
+  emitToAdmins('ADMIN_BOOKINGS_UPDATED', {
+    bookingId: booking._id,
+    action: 'payment_method_updated',
+    paymentMethod: booking.paymentMethod,
+  })
+
   res.json({ success: true, paymentMethod: booking.paymentMethod })
 })
 
@@ -836,6 +897,12 @@ export const updateBookingStatus = asyncHandler(async (req, res) => {
 
   await booking.save()
 
+  if (booking.status === 'CANCELLED' && booking.walletAmountUsed > 0) {
+    await refundBookingWalletUsage(booking._id).catch((err) =>
+      console.error(`[WALLET] Failed to refund cancelled booking ${booking._id}:`, err?.message || err),
+    )
+  }
+
   // Refer & earn: the worker who just finished qualifies; the customer qualifies once the whole booking is done
   if (status === 'COMPLETED') {
     qualifyReferralsInBackground(
@@ -880,15 +947,19 @@ export const updateBookingStatus = asyncHandler(async (req, res) => {
   }
 
   // Notify customer
-  import('../socket.js').then(({ emitToUser }) => {
-    emitToUser(booking.userId, 'BOOKING_STATUS_UPDATE', { bookingId: booking._id, status })
-    if (booking.assignments && booking.assignments.length > 0) {
-      booking.assignments.forEach(a => {
-        const lid = typeof a.labourId === 'object' ? a.labourId._id : a.labourId;
-        if (lid) emitToUser(lid, 'BOOKING_STATUS_UPDATE', { bookingId: booking._id, status })
-      });
-    }
-  }).catch(err => console.error(err))
+  emitToUser(booking.userId, 'BOOKING_STATUS_UPDATE', { bookingId: booking._id, status })
+  if (booking.assignments && booking.assignments.length > 0) {
+    booking.assignments.forEach((a) => {
+      const lid = typeof a.labourId === 'object' ? a.labourId._id : a.labourId
+      if (lid) emitToUser(lid, 'BOOKING_STATUS_UPDATE', { bookingId: booking._id, status })
+    })
+  }
+  emitToAdmins('ADMIN_BOOKINGS_UPDATED', {
+    bookingId: booking._id,
+    action: 'status_updated',
+    status: booking.status,
+    paymentMethod: booking.paymentMethod,
+  })
 
   // Also send Push Notification
   import('../utils/pushNotificationHelper.js').then(({ sendNotificationToUser }) => {
@@ -981,16 +1052,25 @@ export const confirmCashPayment = asyncHandler(async (req, res) => {
   }).catch(err => console.error(err))
 
   // Notify both
-  import('../socket.js').then(({ emitToUser }) => {
-    emitToUser(booking.laborId, 'BOOKING_STATUS_UPDATE', { bookingId: booking._id, status: booking.status, paymentStatus: 'PAID' })
-        emitToUser(booking.userId, 'BOOKING_STATUS_UPDATE', { bookingId: booking._id, status: booking.status, paymentStatus: 'PAID' })
-        if (booking.assignments && booking.assignments.length > 0) {
-          booking.assignments.forEach(a => {
-            const lid = typeof a.labourId === 'object' ? a.labourId._id : a.labourId;
-            if (lid) emitToUser(lid, 'BOOKING_STATUS_UPDATE', { bookingId: booking._id, status: booking.status, paymentStatus: 'PAID' })
-          });
-        }
-  }).catch(err => console.error(err))
+  emitToUser(booking.laborId, 'BOOKING_STATUS_UPDATE', { bookingId: booking._id, status: booking.status, paymentStatus: 'PAID' })
+  emitToUser(booking.userId, 'BOOKING_STATUS_UPDATE', { bookingId: booking._id, status: booking.status, paymentStatus: 'PAID' })
+  if (booking.assignments && booking.assignments.length > 0) {
+    booking.assignments.forEach((a) => {
+      const lid = typeof a.labourId === 'object' ? a.labourId._id : a.labourId
+      if (lid) emitToUser(lid, 'BOOKING_STATUS_UPDATE', { bookingId: booking._id, status: booking.status, paymentStatus: 'PAID' })
+    })
+  }
+  for (const c of settled.charges) {
+    emitToUser(c.labourId, 'WALLET_UPDATED', { reason: 'cash_commission', bookingId: booking._id, amount: c.amount })
+  }
+  emitToAdmins('ADMIN_BOOKINGS_UPDATED', {
+    bookingId: booking._id,
+    action: 'cash_paid',
+    status: booking.status,
+    paymentStatus: 'PAID',
+    adminSettlementStatus: booking.adminSettlementStatus,
+  })
+  emitToAdmins('ADMIN_WALLETS_UPDATED', { reason: 'cash_booking_settled', bookingId: booking._id })
 
   return sendSuccess(res, { message: 'Cash payment confirmed', data: { booking } })
 })
@@ -1180,9 +1260,12 @@ export const addExtraTime = asyncHandler(async (req, res) => {
   await booking.save()
 
   // Notify socket
-  import('../socket.js').then(({ emitToUser }) => {
-    emitToUser(booking.userId, 'BOOKING_UPDATED', { bookingId: booking._id })
-  }).catch(err => console.error(err))
+  emitToUser(booking.userId, 'BOOKING_UPDATED', { bookingId: booking._id })
+  emitToAdmins('ADMIN_BOOKINGS_UPDATED', {
+    bookingId: booking._id,
+    action: 'extra_time_added',
+    paymentMethod: booking.paymentMethod,
+  })
   // Both sides are told the time/price changed
   sendNotificationToUser(booking.userId, {
     title: 'Booking updated',

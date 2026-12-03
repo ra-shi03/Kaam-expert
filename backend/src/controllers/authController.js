@@ -47,15 +47,29 @@ export const registerRequestOtp = asyncHandler(async (req, res) => {
       code: 'WRONG_PORTAL',
     })
   }
-  // Reject a mistyped referral code before the OTP goes out, so the user can fix or clear it
+  // Reject a mistyped or wrong-portal referral code before the OTP goes out
   if (referralCode) {
     const referralSettings = await getReferralSettings()
-    if (referralSettings.isEnabled && !(await findReferrerByCode(referralCode))) {
-      return sendError(res, {
-        message: 'This referral code is not valid. Check it or leave the field empty.',
-        statusCode: HTTP_STATUS.BAD_REQUEST,
-        code: 'INVALID_REFERRAL_CODE',
-      })
+    if (referralSettings.isEnabled) {
+      const referrer = await findReferrerByCode(referralCode)
+      if (!referrer) {
+        return sendError(res, {
+          message: 'This referral code is not valid. Check it or leave the field empty.',
+          statusCode: HTTP_STATUS.BAD_REQUEST,
+          code: 'INVALID_REFERRAL_CODE',
+        })
+      }
+      const referrerIsLabour = referrer.role === USER_ROLES.LABOUR
+      const refereeIsLabour = role === USER_ROLES.LABOUR
+      if (referrerIsLabour !== refereeIsLabour) {
+        return sendError(res, {
+          message: referrerIsLabour
+            ? 'This referral code is only valid for Labour Partner signups.'
+            : 'This referral code is only valid for Customer or Contractor signups.',
+          statusCode: HTTP_STATUS.BAD_REQUEST,
+          code: 'INVALID_REFERRAL_ROLE',
+        })
+      }
     }
   }
   const { challengeId } = await createOtpChallenge(phone, 'register', { role })

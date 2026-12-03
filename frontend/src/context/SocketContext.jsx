@@ -9,50 +9,52 @@ const SOCKET_URL = (import.meta.env.VITE_API_URL || 'http://localhost:5005/api/v
 let currentSocket = null
 let currentToken = null
 
+export function getSharedSocket(token) {
+  if (!token) {
+    if (currentSocket) {
+      currentSocket.disconnect()
+      currentSocket = null
+      currentToken = null
+    }
+    return null
+  }
+
+  if (currentSocket && currentToken === token) {
+    return currentSocket
+  }
+
+  if (currentSocket) {
+    currentSocket.disconnect()
+  }
+
+  const newSocket = io(SOCKET_URL, {
+    auth: { token },
+    transports: ['websocket', 'polling'],
+    reconnectionAttempts: Infinity,
+    reconnectionDelay: 1500,
+    reconnectionDelayMax: 8000,
+  })
+
+  newSocket.on('connect', () => {
+    console.log('[Socket] Connected:', newSocket.id)
+  })
+
+  newSocket.on('connect_error', (err) => {
+    console.warn('[Socket] Connection error:', err.message)
+  })
+
+  currentSocket = newSocket
+  currentToken = token
+  return newSocket
+}
+
 export function SocketProvider({ children }) {
   const token = useSelector((s) => s.auth.token)
   const [socket, setSocket] = useState(null)
 
   useEffect(() => {
-    if (!token) {
-      if (currentSocket) {
-        currentSocket.disconnect()
-        currentSocket = null
-        currentToken = null
-      }
-      setSocket(null)
-      return
-    }
-
-    // Reuse existing socket if token hasn't changed (prevents React Strict Mode from closing and reopening)
-    if (currentSocket && currentToken === token) {
-      setSocket(currentSocket)
-      return
-    }
-
-    if (currentSocket) {
-      currentSocket.disconnect()
-    }
-
-    const newSocket = io(SOCKET_URL, {
-      auth: { token },
-      transports: ['websocket', 'polling'],
-      reconnectionAttempts: 5,
-      reconnectionDelay: 2000,
-    })
-
-    newSocket.on('connect', () => {
-      console.log('[Socket] Connected:', newSocket.id)
-    })
-
-    newSocket.on('connect_error', (err) => {
-      console.warn('[Socket] Connection error:', err.message)
-    })
-
-    currentSocket = newSocket
-    currentToken = token
-
-    setSocket(newSocket)
+    const shared = getSharedSocket(token)
+    setSocket(shared)
 
     return () => {
       // In React Strict Mode, we intentionally do not disconnect here.

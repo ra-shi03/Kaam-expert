@@ -108,8 +108,8 @@ function AuthEntryForm({ authGroup = 'users' }) {
   // Referral code from an invite link (?ref=CODE) or one remembered from the /r/:code landing page
   const [invitedCode] = useState(() => {
     const fromQuery = normalizeReferralCode(new URLSearchParams(location.search).get('ref'))
-    if (fromQuery) savePendingReferralCode(fromQuery)
-    return fromQuery || readPendingReferralCode()
+    if (fromQuery) savePendingReferralCode(fromQuery, authGroup)
+    return fromQuery || readPendingReferralCode(authGroup)
   })
   const [referralCode, setReferralCode] = useState(invitedCode)
   const referralProgram = useReferralProgram()
@@ -129,11 +129,20 @@ function AuthEntryForm({ authGroup = 'users' }) {
   }, [DRAFT_KEY])
 
   const allowedRoles = authGroup === 'labours' ? [USER_ROLES.LABOUR] : [USER_ROLES.CUSTOMER, USER_ROLES.CONTRACTOR]
+  const queryRole = useMemo(() => new URLSearchParams(location.search).get('role'), [location.search])
   const [role, setRole] = useState(
-    location.state?.defaultRole && allowedRoles.includes(location.state.defaultRole)
-      ? location.state.defaultRole
-      : (savedDraft.role && allowedRoles.includes(savedDraft.role) ? savedDraft.role : allowedRoles[0])
+    (queryRole && allowedRoles.includes(queryRole) && queryRole) ||
+    (location.state?.defaultRole && allowedRoles.includes(location.state.defaultRole) && location.state.defaultRole) ||
+    (savedDraft.role && allowedRoles.includes(savedDraft.role) ? savedDraft.role : allowedRoles[0])
   )
+
+  useEffect(() => {
+    if (queryRole && allowedRoles.includes(queryRole)) {
+      setRole(queryRole)
+    } else if (location.state?.defaultRole && allowedRoles.includes(location.state.defaultRole)) {
+      setRole(location.state.defaultRole)
+    }
+  }, [queryRole, location.state?.defaultRole, authGroup])
   const [phone, setPhone] = useState(savedDraft.phone || '')
   const [fullName, setFullName] = useState(savedDraft.fullName || '')
   const [companyName, setCompanyName] = useState(savedDraft.companyName || '')

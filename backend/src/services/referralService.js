@@ -132,6 +132,7 @@ export async function attachReferralOnSignup(referee, rawCode) {
 
   const referrer = await findReferrerByCode(code)
   if (!referrer || String(referrer._id) === String(referee._id)) return null
+  if ((referrer.role === USER_ROLES.LABOUR) !== (referee.role === USER_ROLES.LABOUR)) return null
 
   await User.updateOne({ _id: referee._id }, { $set: { referredBy: referrer._id } })
   referee.referredBy = referrer._id

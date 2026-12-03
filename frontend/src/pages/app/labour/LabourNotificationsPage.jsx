@@ -42,7 +42,10 @@ import {
 
 import { readWalletState, subscribeWallet } from '../../../lib/labourWalletStorage.js'
 import { useNotifications } from '../../../hooks/useNotifications.js'
+import { useLabourSocket } from '../../../hooks/useLabourSocket.js'
+import { broadcastsApi } from '../../../api/broadcastsApi.js'
 import { NotificationList } from '../../../components/app/NotificationList.jsx'
+import { LiveBroadcastOfferCard } from '../../../components/labour/jobs/LiveBroadcastOfferCard.jsx'
 import { buildEarningsGlance } from '../../../lib/labourHomeHelpers.js'
 
 const TABS = [
@@ -79,7 +82,8 @@ export function LabourNotificationsPage() {
   const [tick, setTick] = useState(0)
   const [confirmOfferId, setConfirmOfferId] = useState(null)
   const [toast, setToast] = useState('')
-  const inbox = useNotifications({ limit: 20 })
+  const inbox = useNotifications({ limit: 30 })
+  const { liveOffers, removeOfferLocal } = useLabourSocket()
 
   const kycOk = user?.labourProfile?.kycStatus === KYC_STATUS.VERIFIED
 
@@ -97,11 +101,29 @@ export function LabourNotificationsPage() {
     [user, jobs, earnings, tick],
   )
 
+  const inboxJobItems = useMemo(
+    () => inbox.items.filter((n) => n.type === 'booking_received' || n.type === 'booking_assigned'),
+    [inbox.items],
+  )
+  const inboxUpdateItems = useMemo(
+    () => inbox.items.filter((n) => n.type !== 'booking_received' && n.type !== 'booking_assigned'),
+    [inbox.items],
+  )
+  const filteredInbox = useMemo(() => {
+    if (tab === 'jobs') return inboxJobItems
+    if (tab === 'updates') return inboxUpdateItems
+    return inbox.items
+  }, [inbox.items, inboxJobItems, inboxUpdateItems, tab])
+
   const filtered = useMemo(() => {
     if (tab === 'jobs') return feed.items.filter((n) => n.category === 'jobs')
     if (tab === 'updates') return feed.items.filter((n) => n.category === 'updates')
     return feed.items
   }, [feed.items, tab])
+
+  const totalUnreadCount = feed.unreadCount + inbox.unreadCount
+  const totalJobCount = liveOffers.length + inboxJobItems.length + feed.jobCount
+  const totalItemsCount = liveOffers.length + inbox.items.length + feed.items.length
 
   const showToast = useCallback((msg) => {
     setToast(msg)
@@ -110,8 +132,48 @@ export function LabourNotificationsPage() {
 
   const handleMarkAllRead = () => {
     markNotificationsRead(feed.items.map((n) => n.id))
+    inbox.markAllRead()
     setTick((t) => t + 1)
     showToast('All caught up — notifications marked read.')
+  }
+
+  const handleAcceptLiveOffer = async (offer) => {
+    const offerId = offer?.bookingId || offer
+    if (!kycOk) {
+      showToast('Complete KYC before accepting jobs.')
+      navigate('/app/kyc')
+      return
+    }
+    if (offer?.requiresServiceSelection) {
+      window.dispatchEvent(new CustomEvent('kaam-open-broadcast', { detail: { bookingId: offerId } }))
+      return
+    }
+    try {
+      await broadcastsApi.acceptBroadcast(offerId)
+      removeOfferLocal(offerId)
+      window.dispatchEvent(new CustomEvent('kaam-broadcast-responded', { detail: { bookingId: offerId } }))
+      showToast('Job accepted — opening active job.')
+      navigate(`/app/active-job/${offerId}`)
+    } catch (err) {
+      if (['LOW_WALLET_BALANCE', 'DUES_LIMIT_REACHED'].includes(err?.code)) {
+        showToast(err.message)
+        navigate(`/app/wallet?recharge=${Math.max(1, Math.ceil(err.data?.shortfall || 0))}`)
+        return
+      }
+      removeOfferLocal(offerId)
+      showToast(err?.message || 'Failed to accept job. It might have expired.')
+    }
+  }
+
+  const handleRejectLiveOffer = async (offerId) => {
+    try {
+      await broadcastsApi.rejectBroadcast(offerId)
+    } catch {
+      /* ignore */
+    }
+    removeOfferLocal(offerId)
+    window.dispatchEvent(new CustomEvent('kaam-broadcast-responded', { detail: { bookingId: offerId } }))
+    showToast('Job offer declined.')
   }
 
   const handleOpen = (n) => {
@@ -189,18 +251,18 @@ export function LabourNotificationsPage() {
             </div>
             <p className="mt-1 text-sm text-white/75">Job requests, KYC & pay alerts</p>
           </div>
-          {feed.unreadCount > 0 ? (
+          {totalUnreadCount > 0 ? (
             <span className="flex h-8 min-w-8 items-center justify-center rounded-full bg-amber-400 px-2 text-xs font-black text-amber-950">
-              {feed.unreadCount > 99 ? '99+' : feed.unreadCount}
+              {totalUnreadCount > 99 ? '99+' : totalUnreadCount}
             </span>
           ) : null}
         </div>
 
         <div className="relative mt-4 grid grid-cols-3 gap-2">
           {[
-            { label: 'Unread', value: String(feed.unreadCount) },
-            { label: 'Job requests', value: String(feed.jobCount) },
-            { label: 'Total', value: String(feed.items.length) },
+            { label: 'Unread', value: String(totalUnreadCount) },
+            { label: 'Job requests', value: String(totalJobCount) },
+            { label: 'Total', value: String(totalItemsCount) },
           ].map((s) => (
             <div
               key={s.label}
@@ -212,7 +274,7 @@ export function LabourNotificationsPage() {
           ))}
         </div>
 
-        {feed.unreadCount > 0 ? (
+        {totalUnreadCount > 0 ? (
           <button
             type="button"
             onClick={handleMarkAllRead}
@@ -230,7 +292,31 @@ export function LabourNotificationsPage() {
           </p>
         ) : null}
 
-        {inbox.items.length > 0 ? (
+        <AppPillTabs items={TABS} value={tab} onChange={setTab} />
+
+        {(tab === 'all' || tab === 'jobs') && liveOffers.length > 0 ? (
+          <section aria-label="Live job offers" className="space-y-2.5">
+            <div className="flex items-center justify-between">
+              <h2 className="text-sm font-extrabold text-slate-900">Live job offers</h2>
+              <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wide text-amber-800">
+                {liveOffers.length} Live
+              </span>
+            </div>
+            <ul className="space-y-3">
+              {liveOffers.map((offer) => (
+                <li key={offer.bookingId}>
+                  <LiveBroadcastOfferCard
+                    offer={offer}
+                    onAccept={handleAcceptLiveOffer}
+                    onReject={handleRejectLiveOffer}
+                  />
+                </li>
+              ))}
+            </ul>
+          </section>
+        ) : null}
+
+        {filteredInbox.length > 0 ? (
           <section aria-label="Recent activity" className="space-y-2.5">
             <div className="flex items-center justify-between">
               <h2 className="text-sm font-extrabold text-slate-900">
@@ -242,23 +328,21 @@ export function LabourNotificationsPage() {
                 </button>
               ) : null}
             </div>
-            <NotificationList items={inbox.items} onRead={inbox.markRead} />
+            <NotificationList items={filteredInbox} onRead={inbox.markRead} />
           </section>
         ) : null}
 
-        <AppPillTabs items={TABS} value={tab} onChange={setTab} />
-
-        {filtered.length === 0 ? (
+        {filtered.length === 0 && filteredInbox.length === 0 && (tab === 'updates' || liveOffers.length === 0) ? (
           <AppEmptyState
             icon={Bell}
             title="No notifications here"
             subtitle={
               tab === 'jobs'
-                ? 'New assignment requests will appear when admin or clients post jobs near you.'
+                ? 'New broadcast requests will appear here when customers book services near you.'
                 : 'KYC and pay updates show up in this tab.'
             }
           />
-        ) : (
+        ) : filtered.length === 0 ? null : (
           <ul className="space-y-3">
             {filtered.map((n, i) => {
               const Icon = KIND_ICON[n.kind] || Bell
@@ -387,7 +471,7 @@ export function LabourNotificationsPage() {
         <GlassPanel className="border-dashed border-slate-300/90 p-4 text-center">
           <Sparkles className="mx-auto h-5 w-5 text-brand" aria-hidden />
           <p className="mt-2 text-xs leading-relaxed text-slate-600">
-            Demo alerts on this device. Production will push real-time job offers and admin messages.
+            Real-time job offers and system alerts appear automatically as bookings arrive nearby.
           </p>
           <Link
             to="/app/jobs"

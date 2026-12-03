@@ -1,0 +1,295 @@
+/**
+ * Lightweight, zero-dependency A4 PDF 1.4 generator for customer booking invoices.
+ * Produces a valid vector PDF with standard Type1 Helvetica/Helvetica-Bold fonts
+ * and triggers a direct `.pdf` file download without opening a print dialog.
+ */
+
+function sanitizePdfText(value) {
+  return String(value ?? '')
+    .replace(/₹/g, 'Rs. ')
+    .replace(/•|·/g, '-')
+    .replace(/–|—/g, '-')
+    .replace(/[^\x20-\x7E]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
+function pdfString(text) {
+  const clean = sanitizePdfText(text)
+    .replace(/\\/g, '\\\\')
+    .replace(/\(/g, '\\(')
+    .replace(/\)/g, '\\)')
+  return `(${clean})`
+}
+
+function wrapText(text, maxChars) {
+  const words = sanitizePdfText(text).split(' ').filter(Boolean)
+  if (words.length === 0) return ['']
+  const lines = []
+  let current = ''
+  for (const w of words) {
+    if (!current) {
+      current = w
+    } else if (current.length + 1 + w.length <= maxChars) {
+      current += ` ${w}`
+    } else {
+      lines.push(current)
+      current = w
+    }
+  }
+  if (current) lines.push(current)
+  return lines
+}
+
+function formatInrText(amount) {
+  return `Rs. ${Math.round(Number(amount) || 0).toLocaleString('en-IN')}`
+}
+
+/** Shared financial breakdown for Invoice UI, Print sheet, and PDF export */
+export function getInvoiceBreakdown({ invoice, booking }) {
+  const subtotal = Number(invoice?.subtotal ?? booking?.basePrice ?? 0)
+  const discount = Math.max(
+    0,
+    Number(booking?.discount ?? ((Number(booking?.zoneDiscount) || 0) + (Number(booking?.maxHourDiscount) || 0))) || 0,
+  )
+  const originalAmount = Number(booking?.subTotal) > 0 ? Number(booking.subTotal) : subtotal + discount
+  const discountLabel = booking?.discountLabel || (discount > 0 && originalAmount > 0 ? `${Math.round((discount / originalAmount) * 100)}% Off` : '')
+  const platformFee = Number(booking?.platformFee ?? 0)
+  const taxes = Number(invoice?.gstTotal ?? booking?.taxes ?? 0)
+  const totalAmount = Number(invoice?.total ?? booking?.totalAmount ?? 0)
+  const walletUsed = !booking?.walletRefunded ? Math.max(0, Number(booking?.walletAmountUsed) || 0) : 0
+  const netPaid = Math.max(0, totalAmount - walletUsed)
+
+  return {
+    originalAmount,
+    discount,
+    discountLabel,
+    subtotal,
+    platformFee,
+    taxes,
+    totalAmount,
+    walletUsed,
+    netPaid,
+  }
+}
+
+export function buildInvoicePdfBytes({ invoice, booking }) {
+  const W = 595.28
+  const H = 841.89
+  const M = 44
+  const cmds = []
+
+  const drawRect = (x, yBottom, w, h, rgb) => {
+    cmds.push(`${rgb[0]} ${rgb[1]} ${rgb[2]} rg`)
+    cmds.push(`${x.toFixed(2)} ${yBottom.toFixed(2)} ${w.toFixed(2)} ${h.toFixed(2)} re f`)
+  }
+
+  const drawLine = (x1, y1, x2, y2, rgb = [0.85, 0.88, 0.92], lw = 0.75) => {
+    cmds.push(`${lw} w`)
+    cmds.push(`${rgb[0]} ${rgb[1]} ${rgb[2]} RG`)
+    cmds.push(`${x1.toFixed(2)} ${y1.toFixed(2)} m ${x2.toFixed(2)} ${y2.toFixed(2)} l S`)
+  }
+
+  const drawText = (text, x, y, size = 10, font = 'F1', rgb = [0.08, 0.11, 0.17]) => {
+    cmds.push('BT')
+    cmds.push(`/${font} ${size} Tf`)
+    cmds.push(`${rgb[0]} ${rgb[1]} ${rgb[2]} rg`)
+    cmds.push(`1 0 0 1 ${x.toFixed(2)} ${y.toFixed(2)} Tm`)
+    cmds.push(`${pdfString(text)} Tj`)
+    cmds.push('ET')
+  }
+
+  const drawRightText = (text, rightX, y, size = 10, font = 'F1', rgb = [0.08, 0.11, 0.17]) => {
+    const clean = sanitizePdfText(text)
+    const approxWidth = clean.length * size * (font === 'F2' ? 0.54 : 0.50)
+    drawText(clean, Math.max(M, rightX - approxWidth), y, size, font, rgb)
+  }
+
+  const invoiceNumber = invoice?.invoiceNumber || 'INV-000000'
+  const issuedDate = new Date(invoice?.issuedAt || invoice?.createdAt || booking?.createdAt || Date.now())
+    .toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })
+
+  const clientName = booking?.userId?.fullName || 'Customer'
+  const clientPhone = booking?.userId?.phone ? `+91 ${booking.userId.phone}` : ''
+  const clientEmail = booking?.userId?.email || ''
+  const locationText = booking?.address?.locationText || ''
+
+  const workerNames =
+    booking?.assignments?.length > 0
+      ? booking.assignments.map((a) => a.labourId?.fullName).filter(Boolean).join(', ')
+      : booking?.laborId?.fullName || ''
+
+  // Top Header Banner
+  drawRect(0, H - 108, W, 108, [0.0, 0.17, 0.36])
+  drawText('KAAMEXPERT', M, H - 42, 18, 'F2', [1, 1, 1])
+  drawText('Verified Workforce & Home Services', M, H - 59, 9.5, 'F1', [0.78, 0.86, 0.96])
+  drawText('GSTIN: 27AABCT1234F1Z5', M, H - 75, 8.5, 'F1', [0.72, 0.81, 0.93])
+
+  drawRightText('TAX INVOICE', W - M, H - 42, 16, 'F2', [1, 1, 1])
+  drawRightText(`Invoice #${invoiceNumber}`, W - M, H - 60, 10, 'F2', [0.92, 0.96, 1])
+  drawRightText(`Date: ${issuedDate}`, W - M, H - 76, 9, 'F1', [0.78, 0.86, 0.96])
+
+  let y = H - 140
+
+  // Bill To & Booking Meta
+  drawText('BILL TO', M, y, 8.5, 'F2', [0.45, 0.50, 0.58])
+  drawText('PAYMENT & STATUS', 340, y, 8.5, 'F2', [0.45, 0.50, 0.58])
+  y -= 16
+  drawText(clientName, M, y, 12, 'F2', [0.06, 0.09, 0.16])
+  drawText(`${booking?.paymentStatus || 'PAID'} - ${booking?.paymentMethod || 'ONLINE'}`, 340, y, 10.5, 'F2', [0.04, 0.48, 0.28])
+
+  let leftY = y - 15
+  let rightY = y - 15
+  if (clientPhone) {
+    drawText(clientPhone, M, leftY, 9.5, 'F1', [0.28, 0.33, 0.41])
+    leftY -= 14
+  }
+  if (clientEmail) {
+    drawText(clientEmail, M, leftY, 9.5, 'F1', [0.28, 0.33, 0.41])
+    leftY -= 14
+  }
+  if (booking?.bookingType || booking?.type) {
+    drawText(`Booking Type: ${booking.type || booking.bookingType}`, 340, rightY, 9.5, 'F1', [0.28, 0.33, 0.41])
+    rightY -= 14
+  }
+  if (booking?.selectedSlotLabel) {
+    drawText(`Duration: ${booking.selectedSlotLabel}`, 340, rightY, 9.5, 'F1', [0.28, 0.33, 0.41])
+    rightY -= 14
+  }
+  if (workerNames) {
+    drawText(`Professional: ${workerNames}`, 340, rightY, 9.5, 'F1', [0.28, 0.33, 0.41])
+    rightY -= 14
+  }
+  if (locationText) {
+    for (const line of wrapText(`Location: ${locationText}`, 48).slice(0, 3)) {
+      drawText(line, M, leftY, 9, 'F1', [0.38, 0.43, 0.51])
+      leftY -= 13
+    }
+  }
+
+  y = Math.min(leftY, rightY) - 18
+  drawLine(M, y, W - M, y)
+  y -= 24
+
+  // Table Header
+  drawRect(M, y - 6, W - M * 2, 24, [0.95, 0.96, 0.98])
+  drawText('DESCRIPTION', M + 10, y + 3, 8.5, 'F2', [0.35, 0.40, 0.48])
+  drawRightText('QTY', 360, y + 3, 8.5, 'F2', [0.35, 0.40, 0.48])
+  drawRightText('RATE', 450, y + 3, 8.5, 'F2', [0.35, 0.40, 0.48])
+  drawRightText('AMOUNT', W - M - 10, y + 3, 8.5, 'F2', [0.35, 0.40, 0.48])
+  y -= 24
+
+  const lines = Array.isArray(invoice?.lines) && invoice.lines.length > 0
+    ? invoice.lines
+    : [{
+        description: `Service - ${booking?.serviceId?.name || 'Booking Service'}`,
+        billableUnits: booking?.quantity || 1,
+        ratePerUnit: booking?.basePrice || 0,
+        amount: booking?.basePrice || 0,
+      }]
+
+  for (const line of lines) {
+    const descLines = wrapText(line.description || 'Service', 44)
+    drawText(descLines[0], M + 10, y, 10, 'F2', [0.08, 0.11, 0.17])
+    drawRightText(String(line.billableUnits || 1), 360, y, 10, 'F1', [0.20, 0.25, 0.33])
+    drawRightText(formatInrText(line.ratePerUnit || 0), 450, y, 10, 'F1', [0.20, 0.25, 0.33])
+    drawRightText(formatInrText(line.amount || 0), W - M - 10, y, 10, 'F2', [0.08, 0.11, 0.17])
+    for (let i = 1; i < descLines.length; i++) {
+      y -= 13
+      drawText(descLines[i], M + 10, y, 9.5, 'F1', [0.35, 0.40, 0.48])
+    }
+    y -= 16
+    drawLine(M, y, W - M, y, [0.92, 0.94, 0.96], 0.5)
+    y -= 18
+  }
+
+  y -= 8
+
+  // Totals Block (right-aligned)
+  const {
+    originalAmount,
+    discount,
+    discountLabel,
+    subtotal,
+    platformFee,
+    taxes,
+    totalAmount,
+    walletUsed,
+    netPaid,
+  } = getInvoiceBreakdown({ invoice, booking })
+
+  const sumX = 330
+  const drawSummaryRow = (label, val, bold = false, rgb = [0.25, 0.30, 0.38]) => {
+    drawText(label, sumX, y, bold ? 11 : 9.5, bold ? 'F2' : 'F1', rgb)
+    drawRightText(val, W - M - 6, y, bold ? 11 : 9.5, bold ? 'F2' : 'F1', rgb)
+    y -= 18
+  }
+
+  if (discount > 0) {
+    drawSummaryRow('Original Amount', formatInrText(originalAmount))
+    drawSummaryRow(`Offer${discountLabel ? ` (${discountLabel})` : ' Discount'}`, `-${formatInrText(discount)}`, false, [0.04, 0.52, 0.30])
+    drawSummaryRow('Subtotal (After Offer)', formatInrText(subtotal))
+  } else {
+    drawSummaryRow('Subtotal', formatInrText(subtotal))
+  }
+  drawSummaryRow('Platform Fee', formatInrText(platformFee))
+  drawSummaryRow('Taxes / GST', formatInrText(taxes))
+  drawLine(sumX, y + 8, W - M, y + 8, [0.80, 0.84, 0.89], 0.8)
+  y -= 4
+  drawSummaryRow('Total Amount', formatInrText(totalAmount), true, [0.06, 0.09, 0.16])
+
+  if (walletUsed > 0) {
+    drawSummaryRow('Referral / Wallet Applied', `-${formatInrText(walletUsed)}`, false, [0.04, 0.52, 0.30])
+    drawLine(sumX, y + 8, W - M, y + 8, [0.80, 0.84, 0.89], 0.8)
+    y -= 4
+    drawSummaryRow('Net Paid', formatInrText(netPaid), true, [0.04, 0.45, 0.25])
+  }
+
+  // Footer
+  drawLine(M, 78, W - M, 78)
+  drawText('Thank you for choosing KaamExpert.', M, 58, 9.5, 'F2', [0.30, 0.35, 0.43])
+  drawText('This is a computer-generated invoice and does not require a physical signature.', M, 44, 8.5, 'F1', [0.50, 0.55, 0.62])
+
+  const contentStream = cmds.join('\n')
+  const encoder = new TextEncoder()
+  const contentLen = encoder.encode(contentStream).length
+
+  const objects = [
+    '1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n',
+    '2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n',
+    `3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${W} ${H}] /Contents 4 0 R /Resources << /Font << /F1 5 0 R /F2 6 0 R >> >> >>\nendobj\n`,
+    `4 0 obj\n<< /Length ${contentLen} >>\nstream\n${contentStream}\nendstream\nendobj\n`,
+    '5 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n',
+    '6 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>\nendobj\n',
+  ]
+
+  let pdf = '%PDF-1.4\n'
+  const offsets = [0]
+  for (const obj of objects) {
+    offsets.push(encoder.encode(pdf).length)
+    pdf += obj
+  }
+  const xrefStart = encoder.encode(pdf).length
+  pdf += `xref\n0 ${objects.length + 1}\n`
+  pdf += '0000000000 65535 f \n'
+  for (let i = 1; i < offsets.length; i++) {
+    pdf += `${String(offsets[i]).padStart(10, '0')} 00000 n \n`
+  }
+  pdf += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xrefStart}\n%%EOF\n`
+
+  return encoder.encode(pdf)
+}
+
+export function downloadInvoicePdf({ invoice, booking }) {
+  const bytes = buildInvoicePdfBytes({ invoice, booking })
+  const blob = new Blob([bytes], { type: 'application/pdf' })
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  const safeInv = sanitizePdfText(invoice?.invoiceNumber || booking?._id || 'invoice').replace(/[^A-Za-z0-9_-]/g, '')
+  link.href = url
+  link.download = `KaamExpert-Invoice-${safeInv}.pdf`
+  document.body.appendChild(link)
+  link.click()
+  document.body.removeChild(link)
+  window.setTimeout(() => URL.revokeObjectURL(url), 1500)
+}

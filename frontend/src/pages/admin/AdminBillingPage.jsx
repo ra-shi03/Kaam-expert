@@ -1,21 +1,15 @@
-import { useState, useEffect, useCallback, useRef } from 'react'
+import { useState, useEffect, useCallback } from 'react'
 import {
   FileText,
   Loader2,
   CheckCircle,
   AlertCircle,
   RefreshCw,
-  IndianRupee,
-  Clock,
-  XCircle,
-  CheckSquare,
   FilePlus,
-  ChevronDown,
 } from 'lucide-react'
 import { GlassPanel } from '../../components/ui/GlassPanel.jsx'
-import { AppPrimaryButton } from '../../components/app/AppPrimaryButton.jsx'
 import { apiRequest } from '../../api/http.js'
-import InvoicePrintView from '../../components/admin/InvoicePrintView.jsx'
+import { BookingInvoiceModal } from '../../components/app/BookingInvoiceModal.jsx'
 
 const BOOKING_STATUSES = ['ALL', 'CREATED', 'ACCEPTED', 'STARTED', 'COMPLETED', 'CANCELLED']
 
@@ -31,9 +25,7 @@ export function AdminBillingPage() {
   // Generate invoice form
   const [generatingId, setGeneratingId] = useState(null)
   const [genMsg, setGenMsg] = useState({ type: '', text: '' })
-  const [printInvoiceData, setPrintInvoiceData] = useState(null)
-  
-  const printRef = useRef(null)
+  const [invoiceModalData, setInvoiceModalData] = useState(null)
 
   const loadBookings = useCallback(async () => {
     try {
@@ -75,12 +67,8 @@ export function AdminBillingPage() {
       const bookingDetails = bookingRes.data?.booking
       
       if (invoice && bookingDetails) {
-        setPrintInvoiceData({ invoice, booking: bookingDetails })
-        showGenMsg('success', `Invoice ${invoice.invoiceNumber} generated successfully!`)
-        // Slight delay to allow React to render the print component in DOM
-        setTimeout(() => {
-          window.print()
-        }, 500)
+        setInvoiceModalData({ invoice, booking: bookingDetails })
+        showGenMsg('success', `Invoice ${invoice.invoiceNumber} ready!`)
       }
     } catch (err) {
       showGenMsg('error', err?.data?.message || err?.message || 'Invoice generation failed')
@@ -272,14 +260,9 @@ export function AdminBillingPage() {
           </div>
         </div>
       )}
-    </div>
-    
-    {/* Print View Component (Hidden by default, shown via CSS on print) */}
-    {printInvoiceData && (
-      <div className="print-only" ref={printRef}>
-         <InvoicePrintView data={printInvoiceData} />
       </div>
-    )}
-  </>
+
+      <BookingInvoiceModal data={invoiceModalData} onClose={() => setInvoiceModalData(null)} />
+    </>
   )
 }

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Navigate } from 'react-router-dom'
+import { Link, Navigate } from 'react-router-dom'
 import { motion, useReducedMotion } from 'framer-motion'
 import { Check, Copy, Gift, Loader2, MessageCircle, Share2, UserPlus, Users, Wallet } from 'lucide-react'
 import { referralsApi } from '../../api/referralsApi.js'
@@ -15,7 +15,7 @@ import { GlassPanel } from '../../components/ui/GlassPanel.jsx'
 
 const STATUS_BADGE = {
   PENDING: { label: 'Pending', variant: 'amber' },
-  REWARDED: { label: 'Rewarded', variant: 'emerald' },
+  REWARDED: { label: 'Completed', variant: 'emerald' },
   REJECTED: { label: 'Not eligible', variant: 'rose' },
 }
 
@@ -119,7 +119,7 @@ export function AppReferralPage() {
   }
 
   const program = data?.program
-  const link = data?.code ? buildReferralLink(data.code) : ''
+  const link = data?.code ? buildReferralLink(data.code, referralProgram.website) : ''
   const afterJob = program?.rewardTrigger !== 'SIGNUP'
   const shareMessage = data?.code
     ? `Join me on KaamExpert! Use my code ${data.code} to sign up${
@@ -229,9 +229,20 @@ export function AppReferralPage() {
           <div className="grid grid-cols-4 gap-2">
             <StatTile label="Invited" value={data.stats.total} />
             <StatTile label="Pending" value={data.stats.pending} />
-            <StatTile label="Rewarded" value={data.stats.rewarded} />
+            <StatTile label="Completed" value={data.stats.rewarded} />
             <StatTile label="Earned" value={`₹${data.stats.totalEarned}`} />
           </div>
+
+          <Link
+            to="/app/wallet"
+            className="flex items-center justify-between gap-3 rounded-2xl border border-brand/20 bg-brand/5 px-4 py-3 text-sm font-bold text-brand transition hover:bg-brand/10 active:scale-[0.99]"
+          >
+            <span className="flex items-center gap-2.5">
+              <Wallet className="h-4 w-4 shrink-0" aria-hidden />
+              <span>View your wallet balance &amp; activity</span>
+            </span>
+            <span className="text-xs font-extrabold uppercase tracking-wide">Open Wallet →</span>
+          </Link>
 
           <section>
             <AppSectionHeader title="How it works" className="mb-3 px-0.5" />

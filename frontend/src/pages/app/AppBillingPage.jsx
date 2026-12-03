@@ -1,15 +1,13 @@
-import { useEffect, useMemo, useState, useRef } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useEffect, useMemo, useState } from 'react'
 import { motion, useReducedMotion } from 'framer-motion'
-import { FileText, Loader2, Sparkles, Menu, IndianRupee, Printer } from 'lucide-react'
+import { FileText, Loader2, Sparkles, IndianRupee } from 'lucide-react'
 import { bookingsApi } from '../../api/bookingsApi.js'
 import { ApiError } from '../../api/http.js'
 import { GlassPanel } from '../../components/ui/GlassPanel.jsx'
-import InvoicePrintView from '../../components/admin/InvoicePrintView.jsx'
+import { BookingInvoiceModal } from '../../components/app/BookingInvoiceModal.jsx'
 import { calculateCompletedBookingBill } from '../../lib/completedBillingHelper.js'
 
 export function AppBillingPage() {
-  const navigate = useNavigate()
   const reduce = useReducedMotion()
   const [bookings, setBookings] = useState([])
   const [loading, setLoading] = useState(true)
@@ -18,7 +16,6 @@ export function AppBillingPage() {
   // Generating state
   const [generatingId, setGeneratingId] = useState(null)
   const [printInvoiceData, setPrintInvoiceData] = useState(null)
-  const printRef = useRef(null)
 
   useEffect(() => {
     let cancelled = false
@@ -45,9 +42,6 @@ export function AppBillingPage() {
       
       if (invoice && bookingDetails) {
         setPrintInvoiceData({ invoice, booking: bookingDetails })
-        setTimeout(() => {
-          window.print()
-        }, 500)
       }
     } catch (err) {
       alert(err instanceof ApiError ? err.message : 'Invoice generation failed')
@@ -151,7 +145,7 @@ export function AppBillingPage() {
                       {generatingId === booking._id ? (
                         <Loader2 className="w-3.5 h-3.5 animate-spin" />
                       ) : (
-                        <Printer className="w-3.5 h-3.5" />
+                        <FileText className="w-3.5 h-3.5" />
                       )}
                       <span>View Invoice</span>
                     </button>
@@ -163,11 +157,10 @@ export function AppBillingPage() {
         )}
       </div>
 
-      {printInvoiceData && (
-        <div className="print-only" ref={printRef}>
-          <InvoicePrintView data={printInvoiceData} />
-        </div>
-      )}
+      <BookingInvoiceModal
+        data={printInvoiceData}
+        onClose={() => setPrintInvoiceData(null)}
+      />
     </>
   )
 }

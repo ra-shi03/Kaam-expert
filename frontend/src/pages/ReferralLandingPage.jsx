@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { motion, useReducedMotion } from 'framer-motion'
-import { ChevronRight, Gift, HardHat, Home, Loader2 } from 'lucide-react'
+import { Building2, ChevronRight, Gift, HardHat, Home, Loader2 } from 'lucide-react'
 import { referralsApi } from '../api/referralsApi.js'
 import { useAuth } from '../hooks/useAuth.js'
 import { useBranding } from '../context/BrandingContext.jsx'
@@ -9,10 +9,11 @@ import { USER_ROLES } from '../constants/userRoles.js'
 import { getRoleHomePath } from '../lib/roleHomePath.js'
 import { normalizeReferralCode, savePendingReferralCode } from '../lib/referralStorage.js'
 
-function JoinCard({ to, icon: Icon, title, desc, highlighted }) {
+function JoinCard({ to, state, icon: Icon, title, desc, highlighted }) {
   return (
     <Link
       to={to}
+      state={state}
       className={`group flex items-center justify-between gap-3 rounded-2xl border p-4 transition active:scale-[0.99] ${
         highlighted
           ? 'border-brand bg-brand/5 ring-1 ring-brand shadow-[0_4px_12px_rgba(0,0,0,0.05)]'
@@ -45,11 +46,13 @@ export function ReferralLandingPage() {
   useEffect(() => {
     if (!code) return undefined
     let cancelled = false
+    setResult({ status: 'loading', info: null, message: '' })
     referralsApi
       .validateCode(code)
       .then((res) => {
         if (cancelled) return
-        savePendingReferralCode(code)
+        const refRole = res.data?.referrer?.role
+        savePendingReferralCode(code, refRole === USER_ROLES.LABOUR ? 'labours' : 'users')
         setResult({ status: 'valid', info: res.data, message: '' })
       })
       .catch((e) => {
@@ -63,8 +66,12 @@ export function ReferralLandingPage() {
 
   const state = code ? result : { status: 'invalid', info: null, message: 'This invite link is incomplete.' }
   const info = state.info
-  const referrerIsLabour = info?.referrer?.role === USER_ROLES.LABOUR
+  const referrerRole = info?.referrer?.role
+  const referrerIsLabour = referrerRole === USER_ROLES.LABOUR
+  const referrerIsContractor = referrerRole === USER_ROLES.CONTRACTOR
   const refParam = state.status === 'valid' ? `?ref=${encodeURIComponent(code)}` : ''
+  const customerLink = state.status === 'valid' ? `/users/auth?ref=${encodeURIComponent(code)}&role=customer` : '/users/auth'
+  const contractorLink = state.status === 'valid' ? `/users/auth?ref=${encodeURIComponent(code)}&role=contractor` : '/users/auth'
   const usersLink = `/users/auth${refParam}`
   const laboursLink = `/labours/auth${refParam}`
 
@@ -128,22 +135,37 @@ export function ReferralLandingPage() {
             </div>
 
             <p className="mb-2 mt-8 text-[11px] font-bold uppercase tracking-wide text-slate-500">Join as</p>
-            <div className={`flex gap-3 ${referrerIsLabour ? 'flex-col-reverse' : 'flex-col'}`}>
-              <JoinCard
-                to={usersLink}
-                icon={Home}
-                title="Customer / Contractor"
-                desc="Hire verified labour for your home, site or project"
-                highlighted={!referrerIsLabour}
-              />
-              <JoinCard
-                to={laboursLink}
-                icon={HardHat}
-                title="Labour / Worker"
-                desc="Get matched to paid jobs near you"
-                highlighted={referrerIsLabour}
-              />
-            </div>
+            {referrerIsLabour ? (
+              <div className="flex flex-col gap-3">
+                <JoinCard
+                  to={laboursLink}
+                  state={{ defaultRole: USER_ROLES.LABOUR }}
+                  icon={HardHat}
+                  title="Labour / Worker"
+                  desc="Get matched to paid jobs near you"
+                  highlighted
+                />
+              </div>
+            ) : (
+              <div className={`flex gap-3 ${referrerIsContractor ? 'flex-col-reverse' : 'flex-col'}`}>
+                <JoinCard
+                  to={customerLink}
+                  state={{ defaultRole: USER_ROLES.CUSTOMER }}
+                  icon={Home}
+                  title="Customer"
+                  desc="Hire verified professionals for your home or renovation"
+                  highlighted={!referrerIsContractor}
+                />
+                <JoinCard
+                  to={contractorLink}
+                  state={{ defaultRole: USER_ROLES.CONTRACTOR }}
+                  icon={Building2}
+                  title="Contractor"
+                  desc="Bulk workforce and project staffing for your sites"
+                  highlighted={referrerIsContractor}
+                />
+              </div>
+            )}
           </>
         ) : null}
 

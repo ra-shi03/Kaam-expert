@@ -2,6 +2,18 @@ import { SystemSetting } from '../models/SystemSetting.js'
 import { asyncHandler } from '../utils/asyncHandler.js'
 import { HTTP_STATUS, sendError, sendSuccess } from '../utils/apiResponse.js'
 import { uploadBufferToCloudinary } from '../services/cloudinaryService.js'
+import { getIo } from '../socket.js'
+
+function emitCashSettingsUpdated(settings) {
+  try {
+    getIo().emit('CASH_SETTINGS_UPDATED', {
+      cashWallet: settings?.cashWallet,
+      labourCashLimit: settings?.labourCashLimit,
+    })
+  } catch {
+    // Socket may not be initialized in standalone scripts
+  }
+}
 
 export const getSystemSettings = asyncHandler(async (req, res) => {
   let settings = await SystemSetting.findOne({ configKey: 'master_config' })
@@ -49,6 +61,7 @@ export const updateLabourCashLimit = asyncHandler(async (req, res) => {
   if (labourCashLimit !== undefined) settings.labourCashLimit = Number(labourCashLimit)
   
   await settings.save()
+  emitCashSettingsUpdated(settings)
   return sendSuccess(res, { message: 'Labour cash limit updated', data: { settings } })
 })
 
@@ -201,6 +214,7 @@ export const updateCashWalletSettings = asyncHandler(async (req, res) => {
   settings.cashWallet.maxRecharge = next.maxRecharge
 
   await settings.save()
+  emitCashSettingsUpdated(settings)
   return sendSuccess(res, { message: 'Cash wallet settings updated', data: { settings } })
 })
 

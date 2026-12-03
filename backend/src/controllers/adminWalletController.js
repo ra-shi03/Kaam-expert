@@ -1,4 +1,5 @@
 import { sendNotificationToUser } from '../utils/pushNotificationHelper.js'
+import { emitToAdmins, emitToUser } from '../socket.js'
 import { WithdrawalRequest } from '../models/WithdrawalRequest.js'
 import { Wallet } from '../models/Wallet.js'
 import { WalletTransaction } from '../models/WalletTransaction.js'
@@ -111,6 +112,8 @@ export const listLabourWallets = asyncHandler(async (req, res) => {
     ]),
     WalletTransaction.aggregate([
       { $match: { walletId: { $in: walletIds }, context: 'CASH_COMMISSION' } },
+      { $lookup: { from: 'bookings', localField: 'referenceId', foreignField: '_id', as: '_booking' } },
+      { $match: { '_booking.0': { $exists: true } } },
       { $group: { _id: '$walletId', fees: { $sum: '$amount' } } },
     ]),
   ])
@@ -324,6 +327,12 @@ export const processWithdrawalRequest = asyncHandler(async (req, res) => {
       if (adminRemarks) request.adminRemarks = adminRemarks
       await request.save({ session })
       await session.commitTransaction()
+      emitToAdmins('WITHDRAWAL_STATUS_UPDATE', {
+        requestId: String(request._id),
+        status: request.status,
+        adminRemarks: request.adminRemarks || '',
+        vendorId: String(request.vendorId),
+      })
       return sendSuccess(res, { message: `Vendor withdrawal request ${status.toLowerCase()} successfully`, data: { request } })
     }
 
@@ -363,6 +372,20 @@ export const processWithdrawalRequest = asyncHandler(async (req, res) => {
       data: { type: 'withdrawal_status', status: status.toLowerCase(), requestId: String(request._id), url: '/app/wallet' },
     })
 
+    const withdrawalPayload = {
+      requestId: String(request._id),
+      status: request.status,
+      amount: request.amount,
+      adminRemarks: request.adminRemarks || '',
+      labourId: String(request.labourId),
+    }
+    emitToUser(request.labourId, 'WITHDRAWAL_STATUS_UPDATE', withdrawalPayload)
+    emitToUser(request.labourId, 'WALLET_UPDATED', {
+      reason: status === 'REJECTED' ? 'withdrawal_rejected' : 'withdrawal_approved',
+      ...withdrawalPayload,
+    })
+    emitToAdmins('WITHDRAWAL_STATUS_UPDATE', withdrawalPayload)
+
     return sendSuccess(res, { message: `Withdrawal request ${status.toLowerCase()} successfully`, data: { request } })
   } catch (error) {
     await session.abortTransaction()
@@ -377,6 +400,11 @@ export const deleteWithdrawalRequest = asyncHandler(async (req, res) => {
   const request = await WithdrawalRequest.findByIdAndDelete(id)
   if (!request) {
     return sendError(res, { message: 'Withdrawal request not found', statusCode: HTTP_STATUS.NOT_FOUND })
+  }
+  const deletedPayload = { requestId: String(request._id), deleted: true }
+  emitToAdmins('WITHDRAWAL_STATUS_UPDATE', deletedPayload)
+  if (request.labourId) {
+    emitToUser(request.labourId, 'WITHDRAWAL_STATUS_UPDATE', deletedPayload)
   }
   return sendSuccess(res, { message: 'Withdrawal request deleted successfully' })
 })

@@ -1,142 +1,124 @@
 import { useEffect, useRef, useState } from 'react'
-import { io } from 'socket.io-client'
 import { useSelector } from 'react-redux'
 import { broadcastsApi } from '../api/broadcastsApi.js'
+import { getSharedSocket } from '../context/SocketContext.jsx'
 
-const BACKEND_URL = (import.meta.env.VITE_API_URL || 'http://localhost:5005/api/v1').replace('/api/v1', '')
-
-let currentSocket = null
-let currentToken = null
-
-/** Shared socket for the current token (created on demand) — lets other hooks listen without a second connection */
 export function getLabourSocket(token) {
-  if (!token) return null
-  if (currentSocket && currentToken === token) return currentSocket
-  if (currentSocket) currentSocket.disconnect()
-  currentSocket = io(BACKEND_URL, { auth: { token }, transports: ['websocket'] })
-  currentToken = token
-  return currentSocket
+  return getSharedSocket(token)
 }
 
 export function useLabourSocket() {
-  const { token } = useSelector((state) => state.auth)
+  const { token, user } = useSelector((state) => state.auth)
+  const userId = String(user?._id || user?.id || '')
   const [socketStatus, setSocketStatus] = useState('disconnected')
   const [liveOffers, setLiveOffers] = useState([])
   const socketRef = useRef(null)
 
   useEffect(() => {
+    setLiveOffers([])
     if (!token) {
-      if (currentSocket) {
-        currentSocket.disconnect()
-        currentSocket = null
-        currentToken = null
-      }
+      socketRef.current = null
       setSocketStatus('disconnected')
-      return
+      return undefined
     }
 
-    if (currentSocket && currentToken === token) {
-      socketRef.current = currentSocket
-      setSocketStatus(currentSocket.connected ? 'connected' : 'disconnected')
-    } else {
-      if (currentSocket) {
-        currentSocket.disconnect()
-      }
-
-      const socket = io(BACKEND_URL, {
-        auth: { token },
-        transports: ['websocket'],
-      })
-      
-      currentSocket = socket
-      currentToken = token
-      socketRef.current = socket
-    }
-
-    const socket = currentSocket
+    const socket = getSharedSocket(token)
+    if (!socket) return undefined
+    socketRef.current = socket
+    setSocketStatus(socket.connected ? 'connected' : 'disconnected')
 
     const onConnect = () => setSocketStatus('connected')
     const onDisconnect = () => setSocketStatus('disconnected')
-    const onConnectError = (err) => console.error('Socket error:', err)
-    
+    const onConnectError = (err) => console.warn('Socket error:', err?.message || err)
+
     // Flash Broadcast Received
     const onBookingReceived = (data) => {
+      if (!data?.bookingId) return
       setLiveOffers((prev) => {
-        if (prev.find(o => o.bookingId === data.bookingId)) return prev
-        return [...prev, { ...data, receivedAt: Date.now() }]
+        if (prev.some((o) => String(o.bookingId) === String(data.bookingId))) return prev
+        return [{ ...data, receivedAt: Date.now() }, ...prev]
       })
     }
 
     // Broadcast expired or accepted by someone else
     const onBookingExpired = (data) => {
-      setLiveOffers((prev) => prev.filter(o => o.bookingId !== data.bookingId))
+      if (!data?.bookingId) return
+      setLiveOffers((prev) => prev.filter((o) => String(o.bookingId) !== String(data.bookingId)))
     }
 
-    socket.on('connect', onConnect)
-    socket.on('disconnect', onDisconnect)
-    socket.on('connect_error', onConnectError)
-    socket.on('BOOKING_RECEIVED', onBookingReceived)
-    socket.on('BOOKING_EXPIRED', onBookingExpired)
+    const onResponded = (event) => {
+      const id = event?.detail?.bookingId
+      if (!id) return
+      setLiveOffers((prev) => prev.filter((o) => String(o.bookingId) !== String(id)))
+    }
 
     let lastLoadTime = 0
-    const loadPending = () => {
+    const loadPending = (force = false) => {
+      if (!force && Date.now() - lastLoadTime < 15000) return
       lastLoadTime = Date.now()
-      broadcastsApi.getPendingBroadcasts()
+      broadcastsApi
+        .getPendingBroadcasts()
         .then((res) => {
           const offers = res.data?.offers || []
-          if (!offers.length) return
+          const liveIds = new Set(offers.map((o) => String(o.bookingId)))
           setLiveOffers((prev) => {
-            const next = [...prev]
-            offers.forEach((offer) => {
-              const id = String(offer.bookingId)
-              if (!next.find((o) => String(o.bookingId) === id)) {
-                next.push({ ...offer, receivedAt: Date.now() })
-              }
-            })
-            return next
+            const byId = new Map(prev.map((o) => [String(o.bookingId), o]))
+            return offers
+              .filter((o) => liveIds.has(String(o.bookingId)))
+              .map((offer) => {
+                const existing = byId.get(String(offer.bookingId))
+                return existing ? { ...existing, ...offer } : { ...offer, receivedAt: Date.now() }
+              })
           })
         })
         .catch((err) => console.warn('Failed to load pending broadcasts', err))
     }
 
-    socket.on('connect', loadPending)
+    const onSocketConnect = () => loadPending(true)
+    socket.on('connect', onConnect)
+    socket.on('connect', onSocketConnect)
+    socket.on('disconnect', onDisconnect)
+    socket.on('connect_error', onConnectError)
+    socket.on('BOOKING_RECEIVED', onBookingReceived)
+    socket.on('BOOKING_EXPIRED', onBookingExpired)
 
-    // Trigger connect if already connected
-    if (socket.connected) {
-      onConnect()
-      loadPending()
-    }
+    loadPending(true)
 
     const handleVisibility = () => {
-      if (document.visibilityState === 'visible' && Date.now() - lastLoadTime > 4000) {
-        loadPending()
+      if (document.visibilityState === 'visible') {
+        loadPending(false)
       }
     }
 
-    const handleFocus = () => {
-      if (Date.now() - lastLoadTime > 4000) {
-        loadPending()
-      }
-    }
+    const handleRefresh = () => loadPending(true)
 
-    window.addEventListener('focus', handleFocus)
+    // Real-time offers arrive via socket; poll every 30s only when socket is disconnected
+    const pollTimer = window.setInterval(() => {
+      if (document.visibilityState === 'visible' && !socketRef.current?.connected) {
+        loadPending(true)
+      }
+    }, 30000)
+
+    window.addEventListener('kaam-refresh-broadcasts', handleRefresh)
+    window.addEventListener('kaam-broadcast-responded', onResponded)
     document.addEventListener('visibilitychange', handleVisibility)
 
     return () => {
       socket.off('connect', onConnect)
-      socket.off('connect', loadPending)
+      socket.off('connect', onSocketConnect)
       socket.off('disconnect', onDisconnect)
       socket.off('connect_error', onConnectError)
       socket.off('BOOKING_RECEIVED', onBookingReceived)
       socket.off('BOOKING_EXPIRED', onBookingExpired)
-      window.removeEventListener('focus', handleFocus)
+      window.clearInterval(pollTimer)
+      window.removeEventListener('kaam-refresh-broadcasts', handleRefresh)
+      window.removeEventListener('kaam-broadcast-responded', onResponded)
       document.removeEventListener('visibilitychange', handleVisibility)
-      // Do not disconnect the socket here to avoid React Strict Mode closing it
     }
-  }, [token])
+  }, [token, userId])
 
   const removeOfferLocal = (bookingId) => {
-    setLiveOffers((prev) => prev.filter(o => o.bookingId !== bookingId))
+    setLiveOffers((prev) => prev.filter((o) => String(o.bookingId) !== String(bookingId)))
   }
 
   return { socketStatus, liveOffers, removeOfferLocal }

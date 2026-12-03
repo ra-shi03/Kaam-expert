@@ -9,10 +9,10 @@ import { getRoadDistances } from '../utils/googleMapsDistance.js'
 import { Review } from '../models/Review.js'
 import { sendNotificationToUser } from '../utils/pushNotificationHelper.js'
 import { notifyBookingAccepted, notifyBookingFailed } from './notificationService.js'
-import { emitToUser, getIo } from '../socket.js'
+import { emitToAdmins, emitToUser, getIo } from '../socket.js'
 import { LabourService } from '../models/LabourService.js'
 import { Wallet } from '../models/Wallet.js'
-import { getCashWalletSettings, perLabourCashCut, summarizeWallet } from './walletService.js'
+import { getCashWalletSettings, perLabourCashCut, refundBookingWalletUsage, summarizeWallet } from './walletService.js'
 import { formatTime12, calculateEndTime } from '../utils/dateHelper.js'
 
 // Track active broadcast timeouts (shared with cron for orphan recovery)
@@ -70,14 +70,7 @@ export async function startBroadcastCycle(bookingId) {
   const bookingLat = booking.address?.coordinates?.coordinates[1]
 
   if (!bookingLng || !bookingLat) {
-    console.error(`Booking ${bookingId} FAILED: Invalid coordinates for zone broadcast.`)
-    booking.status = 'FAILED'
-    await booking.save()
-    // Emit to customer
-    import('../socket.js').then(({ emitToUser }) => {
-      emitToUser(booking.userId, 'BOOKING_FAILED', { bookingId, reason: 'Invalid location' })
-    }).catch(err => console.error(err))
-    notifyBookingFailed(booking, 'Invalid location')
+    await markBookingFailed(booking, 'Invalid location')
     return
   }
 
@@ -215,7 +208,8 @@ export async function startBroadcastCycle(bookingId) {
   if (booking.paymentMethod === 'CASH') {
     const cashSettings = await getCashWalletSettings()
     if (cashSettings.isEnabled) {
-      const fee = perLabourCashCut(booking)
+      const workers = Math.max(1, booking.quantity || 1)
+      const fee = Math.max(0, Math.round((perLabourCashCut(booking) - (booking.walletAmountUsed || 0) / workers) * 100) / 100)
       const required = fee + (cashSettings.minBalance || 0)
       const wallets = await Wallet.find({ userId: { $in: potentialLaborers.map((l) => l._id) } }).lean()
       const walletByUser = new Map(wallets.map((w) => [String(w.userId), w]))
@@ -641,19 +635,14 @@ export async function startBroadcastCycle(bookingId) {
           console.log(`[BROADCAST] Booking ${booking._id} EXPIRED with partial acceptance (${currentBooking.acceptedLabourIds.length}/${currentBooking.quantity || 1}).`)
           
           emitToUser(currentBooking.userId, 'BOOKING_ACCEPTED', { bookingId: currentBooking._id, partial: true, acceptedCount: currentBooking.acceptedLabourIds.length })
+          emitToAdmins('ADMIN_BOOKINGS_UPDATED', { bookingId: currentBooking._id, action: 'accepted', status: currentBooking.status })
           notifyBookingAccepted(currentBooking, { partial: true, acceptedCount: currentBooking.acceptedLabourIds.length })
           
           const io = getIo()
           if (io) io.emit('BOOKING_EXPIRED', { bookingId: currentBooking._id })
         } else {
-          currentBooking.status = 'FAILED'
-          await currentBooking.save()
-          console.log(`[BROADCAST] Booking ${booking._id} EXPIRED without acceptance.`)
-          
-          // Notify customer
-          emitToUser(currentBooking.userId, 'BOOKING_FAILED', { bookingId: currentBooking._id, reason: 'Expired' })
-          notifyBookingFailed(currentBooking, 'Expired')
-          
+          await markBookingFailed(currentBooking, 'Expired')
+
           // Notify laborers that it expired
           eligibleLaborers.forEach(labor => {
             emitToUser(labor._id, 'BOOKING_EXPIRED', { bookingId: currentBooking._id })
@@ -672,9 +661,14 @@ export async function startBroadcastCycle(bookingId) {
 export async function markBookingFailed(booking, reason) {
   booking.status = 'FAILED'
   await booking.save()
+  if (booking.walletAmountUsed > 0) {
+    await refundBookingWalletUsage(booking._id).catch((err) =>
+      console.error(`[WALLET] Failed to refund booking ${booking._id}:`, err?.message || err),
+    )
+  }
+  const customerId = booking.userId?._id || booking.userId
   console.log(`Booking ${booking._id} FAILED: ${reason}`)
-  import('../socket.js').then(({ emitToUser }) => {
-    emitToUser(booking.userId, 'BOOKING_FAILED', { bookingId: booking._id, reason })
-  }).catch(err => console.error(err))
-  notifyBookingFailed(booking, reason)
+  emitToUser(customerId, 'BOOKING_FAILED', { bookingId: booking._id, reason })
+  emitToAdmins('ADMIN_BOOKINGS_UPDATED', { bookingId: booking._id, action: 'failed', status: 'FAILED' })
+  notifyBookingFailed({ ...booking.toObject?.() || booking, userId: customerId }, reason)
 }

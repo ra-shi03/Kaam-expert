@@ -11,11 +11,12 @@ function loadReferralProgram() {
     inflight = getPublicSettings()
       .then((res) => {
         const r = res.data?.referral || {}
-        cached = { isEnabled: r.isEnabled ?? true, showInApp: r.showInApp ?? true }
+        const website = res.data?.companyInfo?.website || ''
+        cached = { isEnabled: r.isEnabled ?? true, showInApp: r.showInApp ?? true, website }
         return cached
       })
       // Fall back to the old always-visible behaviour rather than hiding the feature on a network blip
-      .catch(() => ({ isEnabled: true, showInApp: true }))
+      .catch(() => ({ isEnabled: true, showInApp: true, website: '' }))
       .finally(() => {
         inflight = null
       })
@@ -28,7 +29,9 @@ function loadReferralProgram() {
  * `loaded` is false until settings arrive; entry points stay hidden until then to avoid a flash.
  */
 export function useReferralProgram() {
-  const [state, setState] = useState(() => (cached ? { ...cached, loaded: true } : { isEnabled: true, showInApp: false, loaded: false }))
+  const [state, setState] = useState(() =>
+    cached ? { ...cached, loaded: true } : { isEnabled: true, showInApp: false, website: '', loaded: false },
+  )
 
   useEffect(() => {
     if (cached) return

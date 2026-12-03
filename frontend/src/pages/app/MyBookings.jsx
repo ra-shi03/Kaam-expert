@@ -64,7 +64,7 @@ export function MyBookings() {
   const displayed = tab === 'active' ? activeBookings : pastBookings
 
   return (
-    <div className="space-y-4 pb-8">
+    <div className="space-y-4 pb-8 hide-on-print">
       <div className="mb-4 rounded-3xl border border-slate-200 bg-white px-4 py-3 shadow-sm">
         <div className="flex items-center gap-3.5">
           <button 

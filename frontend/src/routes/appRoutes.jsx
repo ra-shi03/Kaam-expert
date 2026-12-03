@@ -147,11 +147,11 @@ export const appShellChildRoutes = (
         </RoleRoute>
       }
     />
-    {/* New: Labor Wallet */}
+    {/* Wallet (Labour, Customer & Contractor) */}
     <Route
       path="wallet"
       element={
-        <RoleRoute allow={[USER_ROLES.LABOUR]}>
+        <RoleRoute allow={[USER_ROLES.LABOUR, USER_ROLES.CUSTOMER, USER_ROLES.CONTRACTOR]}>
           <LaborWallet />
         </RoleRoute>
       }

@@ -5,6 +5,7 @@ import { WorkforceRequest } from '../models/WorkforceRequest.js'
 import { runJobReminders } from '../services/reminderService.js'
 import { notifyBookingAccepted, notifyBookingFailed } from '../services/notificationService.js'
 import { startBroadcastCycle, getBroadcastTimeoutMs, activeBroadcastTimeouts } from '../services/broadcastService.js'
+import { refundBookingWalletUsage } from '../services/walletService.js'
 import { emitToUser, getIo } from '../socket.js'
 import { User } from '../models/User.js'
 import { SystemSetting } from '../models/SystemSetting.js'
@@ -32,15 +33,20 @@ export function initBroadcastCron() {
           { type: 'SCHEDULED', scheduledAt: { $lt: tenMinsAgo } },
         ],
       }
-      const stuckBookings = await Booking.find(stuckFilter).select('_id userId quantity acceptedLabourIds').lean()
+      const stuckBookings = await Booking.find(stuckFilter).select('_id userId quantity acceptedLabourIds walletAmountUsed').lean()
       const stuck = await Booking.updateMany(stuckFilter, { $set: { status: 'FAILED' } })
       if (stuck.modifiedCount > 0) {
         console.log(`[CRON] Marked ${stuck.modifiedCount} stuck BROADCASTING booking(s) as FAILED`)
-        // Tell the customers (push + inbox) instead of leaving them waiting
-        stuckBookings.forEach((b) => {
+        // Refund any applied wallet balance and notify customers
+        for (const b of stuckBookings) {
+          if (b.walletAmountUsed > 0) {
+            await refundBookingWalletUsage(b._id).catch((err) =>
+              console.error(`[WALLET] Failed to refund stuck booking ${b._id}:`, err?.message || err),
+            )
+          }
           emitToUser(b.userId, 'BOOKING_FAILED', { bookingId: b._id, reason: 'Expired' })
           notifyBookingFailed(b, 'Expired')
-        })
+        }
       }
 
       // ===== 1b. SCHEDULED-JOB REMINDERS (1 hour / 15 min before) =====
@@ -130,6 +136,11 @@ export function initBroadcastCron() {
                 } else {
                   currentBooking.status = 'FAILED'
                   await currentBooking.save()
+                  if (currentBooking.walletAmountUsed > 0) {
+                    await refundBookingWalletUsage(currentBooking._id).catch((err) =>
+                      console.error(`[WALLET] Failed to refund orphaned booking ${currentBooking._id}:`, err?.message || err),
+                    )
+                  }
                   console.log(`[CRON] Orphaned booking ${booking._id} EXPIRED without acceptance`)
                   emitToUser(currentBooking.userId, 'BOOKING_FAILED', { bookingId: currentBooking._id, reason: 'Expired' })
                   notifyBookingFailed(currentBooking, 'Expired')

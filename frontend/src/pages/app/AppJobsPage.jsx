@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import { CheckCircle2, Clock, IndianRupee, MapPin, RotateCcw, Sparkles } from 'lucide-react'
 import { useAuth } from '../../hooks/useAuth.js'
+import { useLabourSocket } from '../../hooks/useLabourSocket.js'
 import { KYC_STATUS } from '../../constants/userRoles.js'
 import { AppEmptyState } from '../../components/app/AppEmptyState.jsx'
 import { AppButton } from '../../components/app-ui/buttons/AppButton.jsx'
@@ -10,6 +11,7 @@ import { LabourAssignmentDetailModal } from '../../components/labour/LabourAssig
 import { LabourJobActiveCard } from '../../components/labour/jobs/LabourJobActiveCard.jsx'
 import { LabourJobHistoryCard } from '../../components/labour/jobs/LabourJobHistoryCard.jsx'
 import { LabourJobOfferCard } from '../../components/labour/jobs/LabourJobOfferCard.jsx'
+import { LiveBroadcastOfferCard } from '../../components/labour/jobs/LiveBroadcastOfferCard.jsx'
 import { LabourJobsHero } from '../../components/labour/jobs/LabourJobsHero.jsx'
 import { LabourJobsTabBar } from '../../components/labour/jobs/LabourJobsTabBar.jsx'
 import {
@@ -17,6 +19,7 @@ import {
   useRespondAssignmentMutation,
 } from '../../store/api/workforceApi.js'
 import { bookingsApi } from '../../api/bookingsApi.js'
+import { broadcastsApi } from '../../api/broadcastsApi.js'
 import { B2cBookingCard } from '../../components/app/B2cBookingCard.jsx'
 import {
   bucketsFromAssignments,
@@ -33,16 +36,22 @@ function isApiAssignment(job) {
 
 export function AppJobsPage() {
   const { user } = useAuth()
+  const navigate = useNavigate()
   const reduce = useReducedMotion()
   const [tab, setTab] = useState('offers')
   const [localDemo, setLocalDemo] = useState(() => loadJobDemoState())
   const [b2cBookings, setB2cBookings] = useState([])
+  const { liveOffers, removeOfferLocal } = useLabourSocket()
 
-  useEffect(() => {
+  const refreshB2cBookings = useCallback(() => {
     bookingsApi.getMyBookings().then(res => {
       if (res.data?.bookings) setB2cBookings(res.data.bookings)
     }).catch(console.error)
   }, [])
+
+  useEffect(() => {
+    refreshB2cBookings()
+  }, [refreshB2cBookings])
 
   const { data: apiData, refetch } = useGetLabourAssignmentsQuery()
   const [respondAssignment] = useRespondAssignmentMutation()
@@ -96,14 +105,60 @@ export function AppJobsPage() {
   const b2cActive = useMemo(() => b2cBookings.filter(b => b.status === 'ACCEPTED' || b.status === 'EN_ROUTE' || b.status === 'STARTED' || b.status === 'ASSIGNED'), [b2cBookings])
   const b2cHistory = useMemo(() => b2cBookings.filter(b => b.status === 'COMPLETED' || b.status === 'CANCELLED'), [b2cBookings])
 
+  const b2cOfferIds = new Set(b2cOffers.map((b) => String(b._id)))
+  const pendingBroadcastOffers = useMemo(
+    () => liveOffers.filter((o) => !b2cOfferIds.has(String(o.bookingId))),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [liveOffers, b2cOffers],
+  )
+
   const tabCounts = useMemo(
     () => ({
-      offers: demo.offers.length + b2cOffers.length,
+      offers: demo.offers.length + b2cOffers.length + pendingBroadcastOffers.length,
       active: demo.active.length + b2cActive.length,
       history: demo.history.length + b2cHistory.length,
     }),
-    [demo.offers.length, demo.active.length, demo.history.length, b2cOffers.length, b2cActive.length, b2cHistory.length],
+    [demo.offers.length, demo.active.length, demo.history.length, b2cOffers.length, b2cActive.length, b2cHistory.length, pendingBroadcastOffers.length],
   )
+
+  const handleAcceptBroadcast = async (offer) => {
+    const offerId = offer?.bookingId || offer
+    if (!kycOk) {
+      showToast('Complete Aadhaar KYC to accept jobs.')
+      return
+    }
+    if (offer?.requiresServiceSelection) {
+      window.dispatchEvent(new CustomEvent('kaam-open-broadcast', { detail: { bookingId: offerId } }))
+      return
+    }
+    try {
+      await broadcastsApi.acceptBroadcast(offerId)
+      removeOfferLocal(offerId)
+      window.dispatchEvent(new CustomEvent('kaam-broadcast-responded', { detail: { bookingId: offerId } }))
+      refreshB2cBookings()
+      showToast('Job accepted — opening active job.')
+      navigate(`/app/active-job/${offerId}`)
+    } catch (err) {
+      if (['LOW_WALLET_BALANCE', 'DUES_LIMIT_REACHED'].includes(err?.code)) {
+        showToast(err.message)
+        navigate(`/app/wallet?recharge=${Math.max(1, Math.ceil(err.data?.shortfall || 0))}`)
+        return
+      }
+      removeOfferLocal(offerId)
+      showToast(err?.message || 'Failed to accept job. It might have expired.')
+    }
+  }
+
+  const handleRejectBroadcast = async (offerId) => {
+    try {
+      await broadcastsApi.rejectBroadcast(offerId)
+    } catch {
+      /* ignore */
+    }
+    removeOfferLocal(offerId)
+    window.dispatchEvent(new CustomEvent('kaam-broadcast-responded', { detail: { bookingId: offerId } }))
+    showToast('Offer declined.')
+  }
 
   const handleDeclineOffer = (id) => {
     const offer = demo.offers.find((o) => o.id === id)
@@ -219,7 +274,7 @@ export function AppJobsPage() {
         ) : null}
       </AnimatePresence>
 
-      <LabourJobsHero offersCount={demo.offers.length} activeCount={demo.active.length} kycOk={kycOk} />
+      <LabourJobsHero offersCount={demo.offers.length + pendingBroadcastOffers.length} activeCount={demo.active.length + b2cActive.length} kycOk={kycOk} />
 
       <div className="flex items-center justify-between gap-2 px-0.5">
         <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
@@ -237,12 +292,26 @@ export function AppJobsPage() {
         className="space-y-3"
       >
         {tab === 'offers' &&
-          (demo.offers.length === 0 && b2cOffers.length === 0 ? (
+          (demo.offers.length === 0 && b2cOffers.length === 0 && pendingBroadcastOffers.length === 0 ? (
             <div className="space-y-3 pt-2">
               <AppEmptyState icon={Sparkles} title={emptyCopy.title} subtitle={emptyCopy.subtitle} />
             </div>
           ) : (
             <>
+              {pendingBroadcastOffers.map((offer, i) => (
+                <motion.div
+                  key={`broadcast-${offer.bookingId}`}
+                  initial={reduce ? false : { opacity: 0, x: -10 }}
+                  animate={{ opacity: 1, x: 0 }}
+                  transition={{ delay: i * 0.04 }}
+                >
+                  <LiveBroadcastOfferCard
+                    offer={offer}
+                    onAccept={handleAcceptBroadcast}
+                    onReject={handleRejectBroadcast}
+                  />
+                </motion.div>
+              ))}
               {demo.offers.map((offer, i) => (
                 <motion.div
                   key={offer.id}

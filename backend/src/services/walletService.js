@@ -4,6 +4,8 @@ import { WalletTransaction } from '../models/WalletTransaction.js'
 import { SystemSetting } from '../models/SystemSetting.js'
 import { Booking } from '../models/Booking.js'
 import { AdminWallet } from '../models/AdminWallet.js'
+import { emitToUser } from '../socket.js'
+import { sendNotificationToUser } from '../utils/pushNotificationHelper.js'
 
 /**
  * Labour wallet (Rapido-style). One balance made of three buckets:
@@ -245,18 +247,53 @@ export async function settleCashBooking(bookingId) {
     if (!booking) return null
 
     const jobRef = String(booking._id).slice(-6).toUpperCase()
+    const totalCut = cashCutForBooking(booking)
+    const walletUsed = Math.max(0, round2(booking.walletAmountUsed || 0))
+    const netPlatformDue = round2(totalCut - walletUsed)
     const charges = []
-    for (const share of splitCashCut(booking)) {
-      const { uncovered, summary } = await debitWallet({
-        userId: share.labourId,
-        amount: share.amount,
-        context: 'CASH_COMMISSION',
-        referenceId: booking._id,
-        description: `Platform fee for cash job #${jobRef}`,
-        order: ['recharge', 'self'],
-        session,
-      })
-      charges.push({ labourId: share.labourId, amount: share.amount, uncovered, balance: summary.balance })
+
+    const shares = splitCashCut(booking)
+    if (netPlatformDue > 0) {
+      const ratio = totalCut > 0 ? netPlatformDue / totalCut : 0
+      for (let i = 0; i < shares.length; i++) {
+        const share = shares[i]
+        const adjusted = i === shares.length - 1
+          ? round2(netPlatformDue - shares.slice(0, i).reduce((acc, s) => acc + round2(s.amount * ratio), 0))
+          : round2(share.amount * ratio)
+        if (adjusted <= 0) continue
+        const feeLabel =
+          (booking.platformFee || 0) > 0 && (booking.commissionAmount || 0) > 0
+            ? 'Commission & platform fee'
+            : (booking.commissionAmount || 0) > 0
+              ? 'Commission fee'
+              : 'Platform fee'
+        const { uncovered, summary } = await debitWallet({
+          userId: share.labourId,
+          amount: adjusted,
+          context: 'CASH_COMMISSION',
+          referenceId: booking._id,
+          description: `${feeLabel} for cash job #${jobRef}`,
+          order: ['recharge', 'self'],
+          session,
+        })
+        charges.push({ labourId: share.labourId, amount: adjusted, uncovered, balance: summary.balance })
+      }
+    } else if (netPlatformDue < 0 && shares.length > 0) {
+      // Wallet credit exceeded platform cut: credit the remaining difference to the worker(s)
+      const payoutAmount = round2(Math.abs(netPlatformDue))
+      const perWorker = Math.floor((payoutAmount / shares.length) * 100) / 100
+      for (let i = 0; i < shares.length; i++) {
+        const amt = i === shares.length - 1 ? round2(payoutAmount - perWorker * (shares.length - 1)) : perWorker
+        if (amt <= 0) continue
+        await creditEarnings({
+          userId: shares[i].labourId,
+          amount: amt,
+          context: 'PAYOUT',
+          referenceId: booking._id,
+          description: `Wallet portion for cash job #${jobRef}`,
+          session,
+        })
+      }
     }
 
     booking.adminSettlementStatus = charges.every((c) => c.uncovered === 0) ? 'SETTLED' : 'PENDING'
@@ -281,10 +318,71 @@ export async function settleCashBooking(bookingId) {
   })
 }
 
+/** Safely spend from withdrawable balance (`selfBalance`) without creating dues — for booking checkout. */
+export async function debitBookingWallet({ userId, amount, referenceId, description, session }) {
+  const value = assertAmount(amount)
+  return withSession(session, async (s) => {
+    await Wallet.updateOne({ userId }, { $setOnInsert: { userId } }, { upsert: true, session: s })
+    const wallet = await Wallet.findOne({ userId }).session(s)
+    const { withdrawable } = summarizeWallet(wallet)
+    if (value > withdrawable) {
+      throw new WalletError(`Only ₹${withdrawable} wallet balance is available`, { code: 'INSUFFICIENT_WALLET' })
+    }
+    return mutateWallet({
+      userId,
+      session: s,
+      plan: (b) => planDebit(b, value, ['self']),
+      ledger: { amount: value, type: 'DEBIT', targetWallet: 'SELF', context: 'BOOKING', referenceId, description },
+    })
+  })
+}
+
+/** Refunds `walletAmountUsed` back to the customer/contractor once if a booking fails or is cancelled. */
+export async function refundBookingWalletUsage(bookingId) {
+  const booking = await Booking.findOneAndUpdate(
+    {
+      _id: bookingId,
+      walletAmountUsed: { $gt: 0 },
+      walletRefunded: { $ne: true },
+      status: { $in: ['FAILED', 'CANCELLED'] },
+    },
+    { $set: { walletRefunded: true } },
+    { new: true },
+  )
+  if (!booking) return null
+  const jobRef = String(booking._id).slice(-6).toUpperCase()
+  const reasonLabel =
+    booking.status === 'FAILED'
+      ? `Wallet refund — booking #${jobRef} was not accepted`
+      : `Wallet refund for cancelled booking #${jobRef}`
+  const res = await creditEarnings({
+    userId: booking.userId,
+    amount: booking.walletAmountUsed,
+    context: 'REFUND',
+    referenceId: booking._id,
+    description: reasonLabel,
+  })
+  try {
+    emitToUser(booking.userId, 'WALLET_UPDATED', {
+      bookingId: booking._id,
+      amount: booking.walletAmountUsed,
+      reason: booking.status === 'FAILED' ? 'booking_failed' : 'booking_cancelled',
+    })
+  } catch {
+    /* socket may not be initialized in standalone scripts */
+  }
+  sendNotificationToUser(booking.userId, {
+    title: 'Wallet balance restored',
+    body: `₹${booking.walletAmountUsed} from booking #${jobRef} is back in your wallet and ready for your next booking.`,
+    data: { type: 'wallet_refund', bookingId: String(booking._id), url: '/app/wallet' },
+  }).catch(() => {})
+  return res
+}
+
 export async function listWalletTransactions(userId, { page = 1, limit = 20 } = {}) {
   const wallet = await Wallet.findOne({ userId }).select('_id').lean()
   if (!wallet) return { items: [], total: 0, page, pages: 1 }
-  const [items, total] = await Promise.all([
+  const [rawItems, total] = await Promise.all([
     WalletTransaction.find({ walletId: wallet._id })
       .sort({ createdAt: -1, _id: -1 })
       .skip((page - 1) * limit)
@@ -292,5 +390,30 @@ export async function listWalletTransactions(userId, { page = 1, limit = 20 } = 
       .lean(),
     WalletTransaction.countDocuments({ walletId: wallet._id }),
   ])
+
+  const bookingRefIds = rawItems
+    .filter((t) => t.context === 'BOOKING' && t.referenceId)
+    .map((t) => t.referenceId)
+
+  let bookingMap = new Map()
+  if (bookingRefIds.length > 0) {
+    const bookings = await Booking.find({ _id: { $in: bookingRefIds } })
+      .select('_id status walletRefunded')
+      .lean()
+    bookingMap = new Map(bookings.map((b) => [String(b._id), b]))
+  }
+
+  const items = rawItems.map((t) => {
+    if (t.context !== 'BOOKING' || !t.referenceId) return t
+    const b = bookingMap.get(String(t.referenceId))
+    if (!b) return t
+    let settlementStatus = 'IN_PROGRESS'
+    if (b.status === 'COMPLETED') settlementStatus = 'COMPLETED'
+    else if (b.status === 'FAILED' || b.status === 'CANCELLED' || b.walletRefunded) {
+      settlementStatus = 'REFUNDED'
+    }
+    return { ...t, bookingStatus: b.status, settlementStatus }
+  })
+
   return { items, total, page, pages: Math.max(1, Math.ceil(total / limit)) }
 }

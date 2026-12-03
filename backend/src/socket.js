@@ -1,6 +1,7 @@
 import { Server } from 'socket.io'
 import jwt from 'jsonwebtoken'
 import { User } from './models/User.js'
+import { USER_ROLES } from './constants/roles.js'
 import { corsOptions } from './config/cors.js'
 
 let io
@@ -36,6 +37,9 @@ export const initSocket = (httpServer) => {
     
     // Join a room specific to this user ID so we can emit directly to them
     socket.join(socket.user._id.toString())
+    if (socket.user?.role === USER_ROLES.ADMIN) {
+      socket.join('admins')
+    }
 
     socket.on('disconnect', () => {
       console.log(`Socket disconnected: ${socket.id}`)
@@ -62,7 +66,13 @@ export const getIo = () => {
 }
 
 export const emitToUser = (userId, eventName, payload) => {
-  if (io) {
+  if (io && userId) {
     io.to(userId.toString()).emit(eventName, payload)
+  }
+}
+
+export const emitToAdmins = (eventName, payload) => {
+  if (io) {
+    io.to('admins').emit(eventName, payload)
   }
 }

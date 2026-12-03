@@ -9,8 +9,8 @@ const router = Router()
 
 router.use(protect)
 
-// Both LABOUR and ADMIN can view wallets, but we restrict endpoints accordingly
-router.get('/me', restrictTo(USER_ROLES.LABOUR, USER_ROLES.CONTRACTOR), wallet.getMyWallet)
+// Customers, Contractors, and Labourers can view their own wallet & transaction ledger
+router.get('/me', restrictTo(USER_ROLES.LABOUR, USER_ROLES.CONTRACTOR, USER_ROLES.CUSTOMER), wallet.getMyWallet)
 
 router.get(
   '/earnings-summary',
@@ -44,7 +44,7 @@ router.get(
 
 router.get(
   '/transactions',
-  restrictTo(USER_ROLES.LABOUR, USER_ROLES.CONTRACTOR),
+  restrictTo(USER_ROLES.LABOUR, USER_ROLES.CONTRACTOR, USER_ROLES.CUSTOMER),
   wallet.getMyTransactions,
 )
 

@@ -5,6 +5,7 @@ import { asyncHandler } from '../utils/asyncHandler.js'
 import { HTTP_STATUS, sendError, sendSuccess } from '../utils/apiResponse.js'
 import { qualifyReferralsInBackground } from '../services/referralService.js'
 import { creditEarnings, getCashWalletSettings, rechargeWallet, runInTransaction } from '../services/walletService.js'
+import { emitToAdmins, emitToUser } from '../socket.js'
 import { USER_ROLES } from '../constants/roles.js'
 
 /** Paid top-ups of the labour wallet. WALLET_CLEARANCE is the legacy "pay dues" purpose — same behaviour. */
@@ -110,6 +111,22 @@ export const verifyPayment = asyncHandler(async (req, res) => {
       const { summary } = await rechargeWallet({ userId: pTx.userId, amount: pTx.amount, referenceId: pTx._id, session })
       return { claimed, summary }
     })
+    if (credited) {
+      emitToUser(pTx.userId, 'WALLET_UPDATED', {
+        reason: 'wallet_recharge',
+        amount: pTx.amount,
+        paymentTransactionId: String(pTx._id),
+      })
+      emitToAdmins('ADMIN_WALLETS_UPDATED', {
+        userId: pTx.userId,
+        reason: 'wallet_recharge',
+        amount: pTx.amount,
+      })
+      emitToAdmins('ADMIN_BOOKINGS_UPDATED', {
+        action: 'dues_cleared',
+        userId: pTx.userId,
+      })
+    }
     return sendSuccess(res, {
       message: credited ? 'Wallet recharged successfully' : 'Payment already verified',
       data: { pTx: credited?.claimed ?? pTx, walletSummary: credited?.summary ?? null },
@@ -169,16 +186,16 @@ export const verifyPayment = asyncHandler(async (req, res) => {
          }
          
          // Notify both labour and client
-         import('../socket.js').then(({ emitToUser }) => {
-           if (booking.laborId) emitToUser(booking.laborId, 'BOOKING_STATUS_UPDATE', { bookingId: booking._id, status: booking.status, paymentStatus: 'PAID' })
-           emitToUser(booking.clientId, 'BOOKING_STATUS_UPDATE', { bookingId: booking._id, status: booking.status, paymentStatus: 'PAID' })
-           if (booking.assignments && booking.assignments.length > 0) {
-             booking.assignments.forEach(a => {
-               const lid = typeof a.labourId === 'object' ? a.labourId._id : a.labourId;
-               if (lid) emitToUser(lid, 'BOOKING_STATUS_UPDATE', { bookingId: booking._id, status: booking.status, paymentStatus: 'PAID' });
-             });
-           }
-         }).catch(err => console.error('Failed to emit payment status socket', err))
+         emitToUser(booking.clientId, 'BOOKING_STATUS_UPDATE', { bookingId: booking._id, status: booking.status, paymentStatus: 'PAID' })
+         if (booking.laborId) emitToUser(booking.laborId, 'BOOKING_STATUS_UPDATE', { bookingId: booking._id, status: booking.status, paymentStatus: 'PAID' })
+         if (booking.assignments && booking.assignments.length > 0) {
+           booking.assignments.forEach((a) => {
+             const lid = typeof a.labourId === 'object' ? a.labourId._id : a.labourId
+             if (lid) emitToUser(lid, 'BOOKING_STATUS_UPDATE', { bookingId: booking._id, status: booking.status, paymentStatus: 'PAID' })
+           })
+         }
+         emitToAdmins('ADMIN_BOOKINGS_UPDATED', { bookingId: booking._id, action: 'online_paid', status: booking.status, paymentStatus: 'PAID' })
+         emitToAdmins('ADMIN_WALLETS_UPDATED', { reason: 'online_booking_payout', bookingId: booking._id })
       }
     }
   } else if (pTx.purpose === 'INVOICE' && pTx.invoiceId) {

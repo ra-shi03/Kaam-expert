@@ -189,17 +189,24 @@ body {
     overflow: visible !important;
     overflow-x: visible !important;
   }
+  body:has(> .print-only) > #root {
+    display: none !important;
+  }
   .hide-on-print {
     display: none !important;
   }
   .print-only {
     display: block !important;
     position: fixed;
-    top: 0;
-    left: 0;
+    inset: 0;
+    z-index: 99999;
     width: 100%;
+    background: white !important;
     margin: 0;
     padding: 0;
+  }
+  body > .print-only {
+    position: static !important;
   }
   @page {
     size: A4;

@@ -125,6 +125,8 @@ const bookingSchema = new mongoose.Schema(
     platformFee: { type: Number, required: true, default: 0 },
     taxes: { type: Number, default: 0 },
     totalAmount: { type: Number, required: true },
+    walletAmountUsed: { type: Number, default: 0, min: 0 },
+    walletRefunded: { type: Boolean, default: false },
     commissionAmount: { type: Number, required: true, default: 0 },
     laborShare: { type: Number, required: true },
     paymentMethod: {

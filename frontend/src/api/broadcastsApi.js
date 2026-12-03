@@ -26,10 +26,14 @@ export const broadcastsApi = {
   },
 
   acceptBroadcast: (logId, data = {}) => {
+    pendingLastResult = null
+    pendingLastAt = 0
     return apiRequest(`/broadcasts/${logId}/accept`, { method: 'POST', body: JSON.stringify(data) })
   },
 
   rejectBroadcast: (logId) => {
+    pendingLastResult = null
+    pendingLastAt = 0
     return apiRequest(`/broadcasts/${logId}/reject`, { method: 'POST' })
   },
 }

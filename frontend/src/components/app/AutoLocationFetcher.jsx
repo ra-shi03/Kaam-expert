@@ -2,6 +2,9 @@ import { useEffect } from 'react'
 import { useDispatch } from 'react-redux'
 import { useAuth } from '../../hooks/useAuth.js'
 import { patchCurrentUser } from '../../api/userProfileApi.js'
+import { updateLabourLocation, updateLabourStatus } from '../../api/locationApi.js'
+import { USER_ROLES } from '../../constants/userRoles.js'
+import { readLabourPresenceOnline } from '../../hooks/useLabourPresence.js'
 import { setUser } from '../../store/slices/authSlice.js'
 import { readAppUserLocation, writeAppUserLocation } from '../../lib/appUserLocationStorage.js'
 
@@ -31,11 +34,30 @@ export function AutoLocationFetcher() {
   const { realUser } = useAuth()
   const dispatch = useDispatch()
   const userId = realUser?._id || realUser?.id
+  const isWorkerOrContractor =
+    realUser?.role === USER_ROLES.LABOUR ||
+    realUser?.role === 'labour' ||
+    realUser?.role === USER_ROLES.CONTRACTOR ||
+    realUser?.role === 'contractor'
 
   useEffect(() => {
-    if (!userId || !navigator.geolocation) return undefined
+    if (!userId) return undefined
     let cancelled = false
     let running = false
+
+    const syncWorkerCoords = (lat, lng) => {
+      if (!isWorkerOrContractor || lat == null || lng == null) return
+      updateLabourLocation(Number(lat), Number(lng)).catch(() => {})
+      updateLabourStatus(readLabourPresenceOnline() ? 'available' : 'offline').catch(() => {})
+    }
+
+    // Ensure cached GPS coordinates are synced immediately after login/session restore
+    const cached = readAppUserLocation()
+    if (cached?.lat != null && cached?.lng != null) {
+      syncWorkerCoords(cached.lat, cached.lng)
+    }
+
+    if (!navigator.geolocation) return undefined
 
     const fetchLocation = () => {
       if (running || document.visibilityState === 'hidden') return
@@ -50,6 +72,7 @@ export function AutoLocationFetcher() {
         async (pos) => {
           const lat = pos.coords.latitude
           const lng = pos.coords.longitude
+          syncWorkerCoords(lat, lng)
           const geo = await reverseGeocode(lat, lng)
           if (cancelled) return
           const prev = readAppUserLocation()
@@ -79,7 +102,7 @@ export function AutoLocationFetcher() {
       cancelled = true
       document.removeEventListener('visibilitychange', fetchLocation)
     }
-  }, [userId, dispatch])
+  }, [userId, isWorkerOrContractor, dispatch])
 
   return null
 }

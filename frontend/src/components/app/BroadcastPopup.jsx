@@ -24,6 +24,8 @@ export function BroadcastPopup() {
   const navigate = useNavigate()
   const reduce = useReducedMotion()
   const user = useSelector((s) => s.auth.user)
+  const userId = String(user?._id || user?.id || '')
+  const dismissedKey = userId ? `kaam_dismissed_broadcasts_${userId}` : 'kaam_dismissed_broadcasts'
   const timerRef = useRef(null)
   const lastFetchRef = useRef(0)
   const socketRef = useRef(socket)
@@ -31,15 +33,32 @@ export function BroadcastPopup() {
     socketRef.current = socket
   }, [socket])
   const initialTimeoutRef = useRef(30)
-  // Offers this worker already rejected / let expire / accepted: never show them again
-  const [dismissed] = useState(() => {
-    try { return new Set(JSON.parse(sessionStorage.getItem('kaam_dismissed_broadcasts') || '[]')) } catch { return new Set() }
-  })
+  // Offers this worker already rejected / let expire / accepted: never show them again (scoped per signed-in user)
+  const dismissedRef = useRef(new Set())
+  useEffect(() => {
+    try {
+      dismissedRef.current = new Set(JSON.parse(sessionStorage.getItem(dismissedKey) || '[]'))
+    } catch {
+      dismissedRef.current = new Set()
+    }
+    setIncoming(null)
+    setError('')
+    setRechargePrompt(null)
+    setResponding(false)
+    setSelectedServiceId(null)
+  }, [dismissedKey])
+
   const markDismissed = useCallback((bookingId) => {
     if (!bookingId) return
-    dismissed.add(String(bookingId))
-    try { sessionStorage.setItem('kaam_dismissed_broadcasts', JSON.stringify([...dismissed].slice(-100))) } catch { /* storage unavailable */ }
-  }, [dismissed])
+    dismissedRef.current.add(String(bookingId))
+    try { sessionStorage.setItem(dismissedKey, JSON.stringify([...dismissedRef.current].slice(-100))) } catch { /* storage unavailable */ }
+  }, [dismissedKey])
+
+  const unmarkDismissed = useCallback((bookingId) => {
+    if (!bookingId) return
+    dismissedRef.current.delete(String(bookingId))
+    try { sessionStorage.setItem(dismissedKey, JSON.stringify([...dismissedRef.current].slice(-100))) } catch { /* storage unavailable */ }
+  }, [dismissedKey])
 
   const [incoming, setIncoming] = useState(null)
   const [timeLeft, setTimeLeft] = useState(30)
@@ -88,11 +107,11 @@ export function BroadcastPopup() {
     if (!socket || !isWorkerOrContractor) return
 
     const handleBroadcast = (data) => {
-      if (dismissed.has(String(data.bookingId))) return
+      if (!data?.bookingId || dismissedRef.current.has(String(data.bookingId))) return
       const isSched = data.type === 'SCHEDULED' && (data.scheduledAt || data.date)
       const timeout = isSched
         ? Math.max(30, Math.floor((new Date(data.scheduledAt || data.date).getTime() - Date.now()) / 1000))
-        : Math.floor((data.timeoutMs || 30000) / 1000)
+        : Math.max(5, Math.floor((data.timeoutMs || 300000) / 1000))
       initialTimeoutRef.current = timeout
       setIncoming(data)
       setTimeLeft(timeout)
@@ -104,7 +123,7 @@ export function BroadcastPopup() {
     socket.on('BOOKING_RECEIVED', handleBroadcast)
     const handleExpired = (data) => {
       markDismissed(data.bookingId)
-      setIncoming((prev) => (prev?.bookingId === data.bookingId ? null : prev))
+      setIncoming((prev) => (String(prev?.bookingId) === String(data.bookingId) ? null : prev))
     }
     socket.on('BOOKING_EXPIRED', handleExpired)
 
@@ -112,7 +131,7 @@ export function BroadcastPopup() {
       socket.off('BOOKING_RECEIVED', handleBroadcast)
       socket.off('BOOKING_EXPIRED', handleExpired)
     }
-  }, [socket, isWorkerOrContractor, markDismissed, dismissed])
+  }, [socket, isWorkerOrContractor, markDismissed])
 
   // Play /broadcast.mp3 on loop while a job offer is showing; stops when answered, expired or dismissed
   const incomingBookingId = incoming?.bookingId
@@ -131,61 +150,83 @@ export function BroadcastPopup() {
     }
   }, [incomingBookingId])
 
-  // Fetch pending broadcasts on mount, tab focus/visibility, and interval polling (throttled to 25s)
+  // Fetch pending broadcasts on mount, socket connect, tab focus/visibility, custom triggers, and fast reliable 5s polling
   useEffect(() => {
-    if (!isWorkerOrContractor) return
+    if (!isWorkerOrContractor) return undefined
 
-    const fetchPending = () => {
-      lastFetchRef.current = Date.now()
-      broadcastsApi.getPendingBroadcasts().then((res) => {
-        const offers = (res.data?.offers || []).filter((o) => !dismissed.has(String(o.bookingId)))
-        if (offers.length > 0) {
-          const offer = offers[0]
-          const isSched = offer.type === 'SCHEDULED' && (offer.scheduledAt || offer.date)
-          const timeout = isSched
-            ? Math.max(30, Math.floor((new Date(offer.scheduledAt || offer.date).getTime() - Date.now()) / 1000))
-            : Math.floor((offer.timeoutMs || 30000) / 1000)
-          setIncoming((prev) => {
-            if (prev?.bookingId === offer.bookingId) return prev
-            initialTimeoutRef.current = timeout
-            setTimeLeft(timeout)
-            return offer
-          })
-        }
-      }).catch(err => console.error('Failed to fetch pending broadcasts', err))
+    const applyOffers = (offers, targetBookingId = null) => {
+      const visibleOffers = offers.filter((o) => !dismissedRef.current.has(String(o.bookingId)))
+      if (visibleOffers.length > 0) {
+        const offer = (targetBookingId && visibleOffers.find((o) => String(o.bookingId) === String(targetBookingId))) || visibleOffers[0]
+        const isSched = offer.type === 'SCHEDULED' && (offer.scheduledAt || offer.date)
+        const timeout = isSched
+          ? Math.max(30, Math.floor((new Date(offer.scheduledAt || offer.date).getTime() - Date.now()) / 1000))
+          : Math.max(5, Math.floor((offer.timeoutMs || 300000) / 1000))
+        setIncoming((prev) => {
+          if (String(prev?.bookingId) === String(offer.bookingId) && !targetBookingId) return prev
+          initialTimeoutRef.current = timeout
+          setTimeLeft(timeout)
+          setError('')
+          setResponding(false)
+          setSelectedServiceId(null)
+          return offer
+        })
+      } else {
+        setIncoming((prev) => (prev && !offers.some((o) => String(o.bookingId) === String(prev.bookingId)) ? null : prev))
+      }
     }
 
-    fetchPending()
+    const fetchPending = (force = false, targetBookingId = null) => {
+      if (!force && Date.now() - lastFetchRef.current < 15000) return
+      lastFetchRef.current = Date.now()
+      broadcastsApi
+        .getPendingBroadcasts()
+        .then((res) => {
+          applyOffers(res.data?.offers || [], targetBookingId)
+        })
+        .catch((err) => console.error('Failed to fetch pending broadcasts', err))
+    }
+
+    fetchPending(true)
 
     const handleVisibility = () => {
-      if (document.visibilityState === 'visible' && Date.now() - lastFetchRef.current > 4000) {
-        fetchPending()
+      if (document.visibilityState === 'visible') {
+        fetchPending(false)
       }
     }
 
-    const handleFocus = () => {
-      if (Date.now() - lastFetchRef.current > 4000) {
-        fetchPending()
-      }
+    const handleRefreshEvent = (event) => {
+      fetchPending(true, event?.detail?.bookingId || null)
     }
 
-    window.addEventListener('focus', handleFocus)
+    const handleOpenEvent = (event) => {
+      const targetId = event?.detail?.bookingId
+      if (targetId) unmarkDismissed(targetId)
+      fetchPending(true, targetId || null)
+    }
+
+    window.addEventListener('kaam-refresh-broadcasts', handleRefreshEvent)
+    window.addEventListener('kaam-open-broadcast', handleOpenEvent)
     document.addEventListener('visibilitychange', handleVisibility)
-    // Offers arrive over the socket; polling is only a slow fallback for when it is down
+
+    // Offers arrive in real time via Socket.io; only poll as a 30s fallback when the socket is disconnected
     const timer = setInterval(() => {
-      if (document.visibilityState === 'visible' && !socketRef.current?.connected) fetchPending()
+      if (document.visibilityState === 'visible' && !socketRef.current?.connected) {
+        fetchPending(true)
+      }
     }, 30000)
-    const onSocketConnect = () => fetchPending()
+    const onSocketConnect = () => fetchPending(true)
     socket?.on('connect', onSocketConnect)
 
     return () => {
-      window.removeEventListener('focus', handleFocus)
+      window.removeEventListener('kaam-refresh-broadcasts', handleRefreshEvent)
+      window.removeEventListener('kaam-open-broadcast', handleOpenEvent)
       document.removeEventListener('visibilitychange', handleVisibility)
       clearInterval(timer)
       socket?.off('connect', onSocketConnect)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isWorkerOrContractor, socket])
+  }, [isWorkerOrContractor, socket, userId])
 
   // Countdown timer
   useEffect(() => {
@@ -200,6 +241,7 @@ export function BroadcastPopup() {
           if (incoming?.bookingId) markDismissed(incoming.bookingId)
           if (incoming?.type !== 'SCHEDULED' && incoming?.bookingId) {
             broadcastsApi.rejectBroadcast(incoming.bookingId).catch(() => {})
+            window.dispatchEvent(new CustomEvent('kaam-broadcast-responded', { detail: { bookingId: incoming.bookingId } }))
           }
           setIncoming(null)
           return 0
@@ -231,6 +273,7 @@ export function BroadcastPopup() {
       if (timerRef.current) clearInterval(timerRef.current)
       const bookingId = incoming.bookingId
       markDismissed(bookingId)
+      window.dispatchEvent(new CustomEvent('kaam-broadcast-responded', { detail: { bookingId } }))
       setIncoming(null)
       navigate(`/app/active-job/${bookingId}`)
     } catch (err) {
@@ -256,13 +299,15 @@ export function BroadcastPopup() {
     if (!incoming) return
     setResponding(true)
     // Remember it before the network call so an in-flight poll can't pop the same offer back up
-    markDismissed(incoming.bookingId)
+    const rejectedId = incoming.bookingId
+    markDismissed(rejectedId)
     try {
-      await broadcastsApi.rejectBroadcast(incoming.bookingId)
+      await broadcastsApi.rejectBroadcast(rejectedId)
     } catch {
       /* ignore */
     } finally {
       if (timerRef.current) clearInterval(timerRef.current)
+      window.dispatchEvent(new CustomEvent('kaam-broadcast-responded', { detail: { bookingId: rejectedId } }))
       setIncoming(null)
       setResponding(false)
     }

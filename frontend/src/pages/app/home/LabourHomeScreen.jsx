@@ -48,9 +48,11 @@ import {
 } from '../../../lib/appUserLocationStorage.js'
 import { AppUserLocationModal } from '../../../components/app/AppUserLocationModal.jsx'
 import { LabourAssignmentDetailModal } from '../../../components/labour/LabourAssignmentDetailModal.jsx'
+import { LiveBroadcastOfferCard } from '../../../components/labour/jobs/LiveBroadcastOfferCard.jsx'
 import { useLabourPresence } from '../../../hooks/useLabourPresence.js'
 
 import { useLabourSocket } from '../../../hooks/useLabourSocket.js'
+import { useSocket } from '../../../context/SocketContext.jsx'
 import { bookingsApi } from '../../../api/bookingsApi.js'
 import { broadcastsApi } from '../../../api/broadcastsApi.js'
 import { withdrawalsApi } from '../../../api/withdrawalsApi.js'
@@ -134,6 +136,7 @@ export function LabourHomeScreen({ user }) {
   const [wallet, setWallet] = useState(readWalletState)
   const [jobs, setJobs] = useState({ offers: [], active: [], history: [] }) // legacy fallback if needed
   const { liveOffers, removeOfferLocal } = useLabourSocket()
+  const socket = useSocket()
   const [activeBookings, setActiveBookings] = useState([])
   const [earnings, setEarnings] = useState({
     earnedPaise: 0,
@@ -167,6 +170,19 @@ export function LabourHomeScreen({ user }) {
   useEffect(() => {
     loadBookings()
   }, [loadBookings])
+
+  useEffect(() => {
+    if (!socket) return
+    const handleWalletOrWithdrawalUpdate = () => {
+      loadBookings()
+    }
+    socket.on('WALLET_UPDATED', handleWalletOrWithdrawalUpdate)
+    socket.on('WITHDRAWAL_STATUS_UPDATE', handleWalletOrWithdrawalUpdate)
+    return () => {
+      socket.off('WALLET_UPDATED', handleWalletOrWithdrawalUpdate)
+      socket.off('WITHDRAWAL_STATUS_UPDATE', handleWalletOrWithdrawalUpdate)
+    }
+  }, [socket, loadBookings])
 
   // [DISABLED-SUBSCRIPTION] — free-trial message fetch; commented out for now, uncomment to re-enable
   // useEffect(() => {
@@ -351,17 +367,24 @@ export function LabourHomeScreen({ user }) {
     }
   }, [])
 
-  const handleAcceptOffer = async (offerId) => {
+  const handleAcceptOffer = async (offer) => {
+    const offerId = typeof offer === 'object' ? offer.bookingId : offer
     if (!kycOk) {
       showToast('Complete Aadhaar KYC before accepting jobs.')
       navigate('/app/kyc')
       return
     }
+    if (typeof offer === 'object' && offer.requiresServiceSelection) {
+      window.dispatchEvent(new CustomEvent('kaam-open-broadcast', { detail: { bookingId: offerId } }))
+      return
+    }
     try {
       await broadcastsApi.acceptBroadcast(offerId)
       removeOfferLocal(offerId)
+      window.dispatchEvent(new CustomEvent('kaam-broadcast-responded', { detail: { bookingId: offerId } }))
       loadBookings() // Refresh active jobs
-      showToast('Job accepted — see Active in My Jobs.')
+      showToast('Job accepted — opening active job.')
+      navigate(`/app/active-job/${offerId}`)
     } catch (err) {
       // Wallet can't cover the cash-job fee (or dues are too high): keep the offer and go recharge
       if (['LOW_WALLET_BALANCE', 'DUES_LIMIT_REACHED'].includes(err?.code)) {
@@ -372,6 +395,17 @@ export function LabourHomeScreen({ user }) {
       removeOfferLocal(offerId)
       showToast(err.message || 'Failed to accept job. It might have expired.')
     }
+  }
+
+  const handleRejectOffer = async (offerId) => {
+    try {
+      await broadcastsApi.rejectBroadcast(offerId)
+    } catch {
+      /* ignore */
+    }
+    removeOfferLocal(offerId)
+    window.dispatchEvent(new CustomEvent('kaam-broadcast-responded', { detail: { bookingId: offerId } }))
+    showToast('Job offer declined.')
   }
 
   const openDrawer = () => window.dispatchEvent(new CustomEvent('lc-open-app-drawer'))
@@ -582,6 +616,32 @@ export function LabourHomeScreen({ user }) {
             </div>
           </motion.div>
         )}
+
+        {/* Live Job Broadcasts (shown immediately at top of worker home) */}
+        {liveOffers.length > 0 ? (
+          <section aria-label="New job alerts">
+            <AppSectionHeader
+              title="New job offers"
+              action={
+                <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wide text-amber-800">
+                  {liveOffers.length} Live
+                </span>
+              }
+              className="mb-2 px-0.5"
+            />
+            <ul className="space-y-3">
+              {liveOffers.map((offer) => (
+                <li key={offer.bookingId}>
+                  <LiveBroadcastOfferCard
+                    offer={offer}
+                    onAccept={handleAcceptOffer}
+                    onReject={handleRejectOffer}
+                  />
+                </li>
+              ))}
+            </ul>
+          </section>
+        ) : null}
 
         {/* Time Management Section */}
         <motion.section
@@ -874,52 +934,7 @@ export function LabourHomeScreen({ user }) {
           </GlassPanel>
         </motion.section>
 
-        {/* 6. Job alerts (Flash Broadcasts) */}
-        {liveOffers.length > 0 ? (
-          <section aria-label="New job alerts">
-            <AppSectionHeader title="New flash assignments" className="mb-2 px-0.5" />
-            <ul className="space-y-3">
-              {liveOffers.map((offer) => (
-                <li key={offer.bookingId}>
-                  <GlassPanel
-                    className="relative overflow-hidden border-2 p-4 border-amber-300/80 bg-amber-50/50"
-                  >
-                    <motion.div
-                      className="pointer-events-none absolute inset-0 rounded-[inherit] ring-2 ring-amber-400/50"
-                      animate={reduce ? undefined : { opacity: [0.4, 0.9, 0.4] }}
-                      transition={{ duration: 2, repeat: Infinity }}
-                      aria-hidden
-                    />
-                    <div className="relative flex items-start gap-2">
-                      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-amber-100 text-amber-800">
-                        <Flame className="h-4 w-4" aria-hidden />
-                      </span>
-                      <div className="min-w-0 flex-1">
-                        <p className="text-[10px] font-bold uppercase tracking-wide text-amber-800">New job</p>
-                        <p className="text-sm font-extrabold text-slate-900">{formatInrFromPaise((offer.laborShare || offer.estimatedEarnings || 0) * 100)} payout</p>
-                        <p className="mt-0.5 text-xs text-slate-600">
-                          {offer.radiusKm ? `${offer.radiusKm} km radius` : ''} · {offer.type || 'SCHEDULED'}
-                        </p>
-                        <p className="mt-0.5 truncate text-xs text-slate-500">{offer.address?.locationText || offer.customerLocation || 'Service Location'}</p>
-                      </div>
-                    </div>
-                    <div className="relative mt-3 flex gap-2">
-                      <AppPrimaryButton
-                        type="button"
-                        onClick={() => handleAcceptOffer(offer.bookingId)}
-                        className="flex-1 py-2.5 text-xs"
-                      >
-                        Accept job
-                      </AppPrimaryButton>
-                    </div>
-                  </GlassPanel>
-                </li>
-              ))}
-            </ul>
-          </section>
-        ) : null}
-
-        {/* 7. Upcoming schedule */}
+        {/* 6. Upcoming schedule */}
         {upcomingSchedule.length > 0 ? (
           <section aria-label="Upcoming schedule">
             <AppSectionHeader title="Upcoming schedule" className="mb-2 px-0.5" />

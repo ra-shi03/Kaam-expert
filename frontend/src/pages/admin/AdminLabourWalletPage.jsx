@@ -1,7 +1,8 @@
-import { useEffect, useState, useMemo } from 'react'
+import { useCallback, useEffect, useState, useMemo } from 'react'
 import { Wallet, Clock, CheckCircle2, XCircle, Download, Search, Filter, Eye, X, UserCircle, Landmark, QrCode, Trash2, ChevronLeft, ChevronRight } from 'lucide-react'
 import { adminBookingsApi } from '../../api/adminBookingsApi.js'
 import { adminWalletsApi } from '../../api/adminWalletsApi.js'
+import { useSocket } from '../../context/SocketContext.jsx'
 
 export function AdminLabourWalletPage() {
   const [bookings, setBookings] = useState([])
@@ -20,27 +21,61 @@ export function AdminLabourWalletPage() {
   const [rejectNote, setRejectNote] = useState('')
   const [recordToDelete, setRecordToDelete] = useState(null)
 
-  useEffect(() => {
-    const fetchData = async () => {
-      setLoading(true)
-      try {
-        // Fetch bookings to calculate dues and balances
-        const bookingsRes = await adminBookingsApi.getAllBookings({ limit: 5000 })
-        const allB = bookingsRes?.data?.bookings || bookingsRes?.bookings || bookingsRes || []
-        setBookings(Array.isArray(allB) ? allB : [])
+  const socket = useSocket()
 
-        // Fetch real withdrawals via API
-        const wRes = await adminWalletsApi.getAllWithdrawals()
-        const fetchedWithdrawals = wRes?.data?.requests || wRes?.data || []
-        setWithdrawals(Array.isArray(fetchedWithdrawals) ? fetchedWithdrawals : [])
-      } catch (err) {
-        console.error('Failed to fetch data:', err)
-      } finally {
-        setLoading(false)
+  const fetchData = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true)
+    try {
+      // Fetch bookings to calculate dues and balances
+      const bookingsRes = await adminBookingsApi.getAllBookings({ limit: 5000 })
+      const allB = bookingsRes?.data?.bookings || bookingsRes?.bookings || bookingsRes || []
+      setBookings(Array.isArray(allB) ? allB : [])
+
+      // Fetch real withdrawals via API
+      const wRes = await adminWalletsApi.getAllWithdrawals()
+      const fetchedWithdrawals = wRes?.data?.requests || wRes?.data || []
+      setWithdrawals(Array.isArray(fetchedWithdrawals) ? fetchedWithdrawals : [])
+    } catch (err) {
+      console.error('Failed to fetch data:', err)
+    } finally {
+      if (!silent) setLoading(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    fetchData()
+  }, [fetchData])
+
+  useEffect(() => {
+    if (!socket) return
+    const handleLiveRefresh = () => {
+      fetchData(true)
+    }
+    const handleNotification = (notification) => {
+      const notifType = notification?.type || notification?.data?.type
+      if (notifType === 'admin_new_withdrawal') {
+        fetchData(true)
       }
     }
-    fetchData()
-  }, [])
+    socket.on('WITHDRAWAL_REQUEST_CREATED', handleLiveRefresh)
+    socket.on('WITHDRAWAL_STATUS_UPDATE', handleLiveRefresh)
+    socket.on('NOTIFICATION_NEW', handleNotification)
+    return () => {
+      socket.off('WITHDRAWAL_REQUEST_CREATED', handleLiveRefresh)
+      socket.off('WITHDRAWAL_STATUS_UPDATE', handleLiveRefresh)
+      socket.off('NOTIFICATION_NEW', handleNotification)
+    }
+  }, [socket, fetchData])
+
+  useEffect(() => {
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        fetchData(true)
+      }
+    }
+    document.addEventListener('visibilitychange', handleVisibility)
+    return () => document.removeEventListener('visibilitychange', handleVisibility)
+  }, [fetchData])
 
   // Action Handlers
   const handleUpdateStatus = async (id, status, remarks = '') => {
@@ -51,10 +86,11 @@ export function AdminLabourWalletPage() {
     setRejectNote('')
     try {
       await adminWalletsApi.updateWithdrawalStatus(id, status, remarks)
+      await fetchData(true)
     } catch (err) {
       console.warn('Backend patch failed', err)
       // Revert optimistic update if API fails
-      setWithdrawals(prev => prev.map(w => w._id === id ? { ...w, status: 'PENDING' } : w))
+      await fetchData(true)
       alert('Failed to update status')
     }
   }

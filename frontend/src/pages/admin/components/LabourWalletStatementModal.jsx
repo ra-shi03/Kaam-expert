@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { motion } from 'framer-motion'
-import { Loader2, X } from 'lucide-react'
+import { ArrowDownLeft, ArrowUpRight, Loader2, Wallet, X } from 'lucide-react'
 import { adminWalletsApi } from '../../../api/adminWalletsApi.js'
 import { ApiError } from '../../../api/http.js'
 import { WALLET_CONTEXT_LABELS, formatRupees } from '../../../lib/walletLabels.js'
@@ -30,6 +30,14 @@ export function LabourWalletStatementModal({ userId, onClose }) {
     }
   }, [userId])
 
+  useEffect(() => {
+    const onKey = (e) => {
+      if (e.key === 'Escape') onClose?.()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [onClose])
+
   async function loadMore() {
     setLoadingMore(true)
     try {
@@ -55,17 +63,22 @@ export function LabourWalletStatementModal({ userId, onClose }) {
         animate={{ opacity: 1, y: 0 }}
         className="relative z-10 flex max-h-[92vh] w-full max-w-2xl flex-col overflow-hidden rounded-t-3xl bg-white shadow-2xl sm:rounded-3xl"
       >
-        <div className="flex items-center justify-between gap-3 border-b border-slate-100 px-5 py-4">
-          <div className="min-w-0">
-            <h2 id="statement-title" className="truncate text-base font-extrabold text-slate-900">
-              {data?.labour?.fullName || 'Wallet statement'}
-            </h2>
-            {data?.labour?.phone ? <p className="font-mono text-xs text-slate-500">+91 {data.labour.phone}</p> : null}
+        <div className="flex items-center justify-between gap-3 border-b border-slate-100 bg-slate-50/80 px-5 py-4">
+          <div className="flex items-center gap-3 min-w-0">
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-brand/10 text-brand">
+              <Wallet className="h-5 w-5" aria-hidden />
+            </span>
+            <div className="min-w-0">
+              <h2 id="statement-title" className="truncate text-base font-extrabold text-slate-900">
+                {data?.labour?.fullName || 'Wallet statement'}
+              </h2>
+              {data?.labour?.phone ? <p className="font-mono text-xs text-slate-500">+91 {data.labour.phone}</p> : null}
+            </div>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 text-slate-500 hover:text-slate-900"
+            className="flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-500 transition hover:text-slate-900"
             aria-label="Close"
           >
             <X className="h-4 w-4" />
@@ -107,22 +120,32 @@ export function LabourWalletStatementModal({ userId, onClose }) {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {data.items.map((t) => (
-                    <tr key={t._id}>
-                      <td className="py-2 pr-3 text-xs text-slate-600">{formatDate(t.createdAt)}</td>
-                      <td className="py-2 pr-3">
-                        <p className="text-xs font-semibold text-slate-900">{WALLET_CONTEXT_LABELS[t.context] || t.context}</p>
-                        {t.description ? <p className="max-w-[240px] truncate text-[11px] text-slate-500" title={t.description}>{t.description}</p> : null}
-                      </td>
-                      <td className={`py-2 pr-3 text-right font-mono text-xs font-bold ${t.type === 'CREDIT' ? 'text-emerald-700' : 'text-rose-700'}`}>
-                        {t.type === 'CREDIT' ? '+' : '−'}
-                        {formatRupees(t.amount)}
-                      </td>
-                      <td className="py-2 text-right font-mono text-xs text-slate-600">
-                        {typeof t.balanceAfter === 'number' ? formatRupees(t.balanceAfter) : '—'}
-                      </td>
-                    </tr>
-                  ))}
+                  {data.items.map((t) => {
+                    const isCredit = t.type === 'CREDIT'
+                    return (
+                      <tr key={t._id} className="hover:bg-slate-50/70 transition-colors">
+                        <td className="py-2.5 pr-3 text-xs text-slate-500 whitespace-nowrap">{formatDate(t.createdAt)}</td>
+                        <td className="py-2.5 pr-3">
+                          <div className="flex items-center gap-2">
+                            <span className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-lg ${isCredit ? 'bg-emerald-50 text-emerald-600' : 'bg-rose-50 text-rose-600'}`}>
+                              {isCredit ? <ArrowDownLeft className="h-3.5 w-3.5" /> : <ArrowUpRight className="h-3.5 w-3.5" />}
+                            </span>
+                            <div className="min-w-0">
+                              <p className="text-xs font-bold text-slate-900">{WALLET_CONTEXT_LABELS[t.context] || t.context}</p>
+                              {t.description ? <p className="max-w-[230px] truncate text-[11px] text-slate-500" title={t.description}>{t.description}</p> : null}
+                            </div>
+                          </div>
+                        </td>
+                        <td className={`py-2.5 pr-3 text-right font-mono text-xs font-bold tabular-nums ${isCredit ? 'text-emerald-700' : 'text-rose-700'}`}>
+                          {isCredit ? '+' : '−'}
+                          {formatRupees(t.amount)}
+                        </td>
+                        <td className="py-2.5 text-right font-mono text-xs font-medium text-slate-600 tabular-nums">
+                          {typeof t.balanceAfter === 'number' ? formatRupees(t.balanceAfter) : '—'}
+                        </td>
+                      </tr>
+                    )
+                  })}
                 </tbody>
               </table>
             </div>

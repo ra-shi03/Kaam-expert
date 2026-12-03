@@ -1,8 +1,9 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useSelector } from 'react-redux'
-import { Calendar, CreditCard, MapPin, User, Loader2, Plus, Minus, Clock, CheckCircle } from 'lucide-react'
+import { Calendar, CreditCard, MapPin, User, Loader2, Plus, Clock, CheckCircle, FileText, ChevronRight } from 'lucide-react'
 import { GlassPanel } from '../ui/GlassPanel.jsx'
+import { BookingInvoiceModal } from './BookingInvoiceModal.jsx'
 import { bookingsApi } from '../../api/bookingsApi.js'
 import { getLabourBookingShare } from '../../lib/bookingLabourShare.js'
 import { calculateEndTime, formatTime12 } from '../../lib/bookingTimeUtils.js'
@@ -13,7 +14,7 @@ const STATUS_STYLES = {
   EN_ROUTE: 'bg-purple-100 text-purple-800 border-purple-200',
   STARTED: 'bg-blue-100 text-blue-800 border-blue-200',
   PAYMENT_PENDING: 'bg-amber-100 text-amber-800 border-amber-200',
-  COMPLETED: 'bg-slate-100 text-slate-800 border-slate-200',
+  COMPLETED: 'bg-emerald-100 text-emerald-800 border-emerald-200',
   CANCELLED: 'bg-rose-100 text-rose-800 border-rose-200',
 }
 
@@ -38,6 +39,23 @@ export function B2cBookingCard({ booking, isLabour }) {
   const [slotModalTarget, setSlotModalTarget] = useState(null)
   const [selectedSlotForExtra, setSelectedSlotForExtra] = useState(null)
   const [successModalOpen, setSuccessModalOpen] = useState(false)
+  const [loadingInvoice, setLoadingInvoice] = useState(false)
+  const [invoiceData, setInvoiceData] = useState(null)
+
+  const handleOpenInvoice = async (e) => {
+    e?.stopPropagation()
+    setLoadingInvoice(true)
+    try {
+      const res = await bookingsApi.generateInvoice(booking._id)
+      if (res.data?.invoice && res.data?.booking) {
+        setInvoiceData({ invoice: res.data.invoice, booking: res.data.booking })
+      }
+    } catch (err) {
+      alert(err?.message || 'Unable to load invoice right now')
+    } finally {
+      setLoadingInvoice(false)
+    }
+  }
 
   return (
     <>
@@ -174,7 +192,7 @@ export function B2cBookingCard({ booking, isLabour }) {
                           </span>
                         </div>
                       </div>
-                      {(!isLabour) && assignment && (assignment.startOtp || assignment.completionOtp) && (
+                      {(!isLabour) && status !== 'COMPLETED' && assignment && (assignment.startOtp || assignment.completionOtp) && (
                         <div className="flex gap-2 w-full mt-2">
                           {assignment.startOtp && (
                             <div className="flex flex-col items-center px-2 py-1.5 bg-blue-50/50 border border-blue-100/50 rounded-lg flex-1">
@@ -255,39 +273,64 @@ export function B2cBookingCard({ booking, isLabour }) {
 
         {/* Footer Section */}
         <div className="flex flex-wrap items-center justify-between gap-3 p-4 pt-3 border-t border-slate-100/80 bg-white">
-          {booking.paymentMethod ? (
+          <div className="flex flex-wrap items-center gap-2.5">
+            {booking.paymentMethod ? (
               <div className="flex items-center gap-2">
-                <div className="flex items-center justify-center w-6 h-6 rounded bg-slate-50 border border-slate-100 shrink-0">
-                  <CreditCard className="h-3 w-3 text-slate-400" />
+                <div className="flex items-center justify-center w-7 h-7 rounded-lg bg-slate-50 border border-slate-100 shrink-0">
+                  <CreditCard className="h-3.5 w-3.5 text-slate-400" />
                 </div>
                 <div className="flex flex-col">
                   <span className="text-[9px] font-bold text-slate-400 uppercase tracking-wider">Payment</span>
                   <div className="flex items-center gap-1.5 text-xs mt-0.5">
                     <span className="font-extrabold text-slate-700">{booking.paymentMethod}</span>
                     <span className="text-[10px] text-slate-300">•</span>
-                    <span className={`font-bold ${booking.paymentStatus === 'COMPLETED' ? 'text-blue-600' : 'text-amber-600'}`}>
+                    <span className={`font-bold ${booking.paymentStatus === 'PAID' || booking.paymentStatus === 'COMPLETED' ? 'text-emerald-600' : 'text-amber-600'}`}>
                       {booking.paymentStatus}
                     </span>
                   </div>
                 </div>
               </div>
-          ) : <div />}
-          
-          {(!booking.assignments || booking.assignments.length === 0) && (booking.quantity === 1 || !booking.quantity) && (!booking.contractorInfo?.services || booking.contractorInfo.services.length === 0) && (booking.startOtp || booking.completionOtp) && !isLabour && (
-            <div className="flex gap-2">
-              {booking.startOtp && (
-                <div className="flex flex-col items-center px-3 py-1.5 bg-blue-50/50 border border-blue-100/50 rounded-lg">
-                  <span className="text-[9px] font-bold text-blue-500/80 uppercase tracking-wider mb-0.5">Start OTP</span>
-                  <span className="text-sm font-black text-blue-700 leading-none">{booking.startOtp}</span>
-                </div>
+            ) : <div />}
+
+            {!isLabour && Number(booking.walletAmountUsed) > 0 && !booking.walletRefunded && (
+              <span className="rounded-lg bg-emerald-50 border border-emerald-200/80 px-2 py-1 text-[10px] font-extrabold text-emerald-700">
+                Wallet -₹{Math.round(booking.walletAmountUsed)}
+              </span>
+            )}
+          </div>
+
+          {!isLabour && status === 'COMPLETED' ? (
+            <button
+              type="button"
+              disabled={loadingInvoice}
+              onClick={handleOpenInvoice}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-brand/10 px-3.5 py-2 text-xs font-extrabold text-brand ring-1 ring-brand/20 transition hover:bg-brand hover:text-white active:scale-[0.97] disabled:opacity-60"
+            >
+              {loadingInvoice ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />
+              ) : (
+                <FileText className="h-3.5 w-3.5" aria-hidden />
               )}
-              {booking.completionOtp && (
-                <div className="flex flex-col items-center px-3 py-1.5 bg-purple-50/50 border border-purple-100/50 rounded-lg">
-                  <span className="text-[9px] font-bold text-purple-500/80 uppercase tracking-wider mb-0.5">End OTP</span>
-                  <span className="text-sm font-black text-purple-700 leading-none">{booking.completionOtp}</span>
-                </div>
-              )}
-            </div>
+              <span>{loadingInvoice ? 'Loading…' : 'View Invoice'}</span>
+              {!loadingInvoice && <ChevronRight className="h-3.5 w-3.5" aria-hidden />}
+            </button>
+          ) : (
+            (!booking.assignments || booking.assignments.length === 0) && (booking.quantity === 1 || !booking.quantity) && (!booking.contractorInfo?.services || booking.contractorInfo.services.length === 0) && (booking.startOtp || booking.completionOtp) && !isLabour && (
+              <div className="flex gap-2">
+                {booking.startOtp && (
+                  <div className="flex flex-col items-center px-3 py-1.5 bg-blue-50/50 border border-blue-100/50 rounded-lg">
+                    <span className="text-[9px] font-bold text-blue-500/80 uppercase tracking-wider mb-0.5">Start OTP</span>
+                    <span className="text-sm font-black text-blue-700 leading-none">{booking.startOtp}</span>
+                  </div>
+                )}
+                {booking.completionOtp && (
+                  <div className="flex flex-col items-center px-3 py-1.5 bg-purple-50/50 border border-purple-100/50 rounded-lg">
+                    <span className="text-[9px] font-bold text-purple-500/80 uppercase tracking-wider mb-0.5">End OTP</span>
+                    <span className="text-sm font-black text-purple-700 leading-none">{booking.completionOtp}</span>
+                  </div>
+                )}
+              </div>
+            )
           )}
         </div>
       </div>
@@ -439,6 +482,10 @@ export function B2cBookingCard({ booking, isLabour }) {
         </div>
       </div>
     )}
+    <BookingInvoiceModal
+      data={invoiceData}
+      onClose={() => setInvoiceData(null)}
+    />
     </>
   )
 }

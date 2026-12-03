@@ -932,6 +932,31 @@ function BookingDetailsModal({ booking, onClose }) {
               <span>Total Amount:</span>
               <span className="text-base text-brand font-extrabold">₹{completedBill.completedTotalAmount}</span>
             </div>
+            {Number(booking.walletAmountUsed) > 0 && (
+              <>
+                <div className="flex justify-between text-xs text-emerald-700 py-1 font-semibold">
+                  <span className="flex items-center gap-1.5">
+                    <span className="rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-extrabold text-emerald-800 tracking-wider">
+                      REFERRAL / WALLET
+                    </span>
+                    Referral / Wallet Applied:
+                  </span>
+                  <span className="font-bold text-emerald-700">
+                    {booking.walletRefunded
+                      ? `₹${Math.round(booking.walletAmountUsed)} (Refunded)`
+                      : `-₹${Math.round(booking.walletAmountUsed)}`}
+                  </span>
+                </div>
+                {!booking.walletRefunded && (
+                  <div className="flex justify-between text-xs text-slate-900 py-1 font-bold border-t border-slate-200/80 mt-0.5 pt-1.5">
+                    <span>Net Payable (Customer):</span>
+                    <span className="text-sm text-brand font-extrabold">
+                      ₹{Math.max(0, (completedBill.completedTotalAmount || 0) - Math.round(booking.walletAmountUsed))}
+                    </span>
+                  </div>
+                )}
+              </>
+            )}
             <div className="flex justify-between text-xs text-slate-600 py-1 mt-2">
               <span>Commission (Admin) {effectiveCommissionPercent ? `(${effectiveCommissionPercent}%)` : ''}:</span>
               <span className="font-semibold text-brand">
@@ -1059,6 +1084,11 @@ function BookingsListTab({ type }) {
                         </span>
                       )
                     })()}
+                    {Number(b.walletAmountUsed) > 0 && (
+                      <span className="inline-flex items-center gap-1 rounded bg-blue-50 px-1.5 py-0.5 text-[10px] font-bold text-blue-800 border border-blue-200">
+                        Referral / Wallet ({b.walletRefunded ? 'Refunded' : `-₹${Math.round(b.walletAmountUsed)}`})
+                      </span>
+                    )}
                     {(() => {
                       const aExtra = (b.assignments || []).reduce((sum, a) => sum + (Number(a.extraMinutes) || (Number(a.extraHours) ? Math.round(Number(a.extraHours) * 60) : 0)), 0)
                       const extraMins = b.extraMinutes || (b.extraHours ? Math.round(b.extraHours * 60) : 0) || aExtra

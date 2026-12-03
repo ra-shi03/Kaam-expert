@@ -65,6 +65,13 @@ function App() {
   useEffect(() => {
     initializePushNotifications();
     setupForegroundNotificationHandler((payload) => {
+      if (payload?.data?.type === 'booking_received') {
+        window.dispatchEvent(
+          new CustomEvent('kaam-refresh-broadcasts', {
+            detail: { bookingId: payload?.data?.bookingId },
+          }),
+        )
+      }
       // You can replace this with a custom toast notification library like react-hot-toast if desired
       if (payload?.notification && payload?.data?.type !== 'booking_received') {
         alert(`New Notification: ${payload.notification.title}\n${payload.notification.body}`);

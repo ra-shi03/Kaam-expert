@@ -28,6 +28,7 @@ import { GlassPanel } from '../../../components/ui/GlassPanel.jsx'
 import { fetchLabourCategoriesGrouped, getCachedLabourCategoriesGrouped } from '../../../api/labourCategoriesApi.js'
 import { bookingsApi } from '../../../api/bookingsApi.js'
 import { paymentsApi } from '../../../api/paymentsApi.js'
+import { walletsApi } from '../../../api/walletsApi.js'
 import { getPublicSettings } from '../../../api/adminSettingsApi.js'
 import { calculateCompletedBookingBill } from '../../../lib/completedBillingHelper.js'
 
@@ -71,6 +72,7 @@ import {
   buildBookingFlowPath,
 } from '../../../lib/bookingFlowNavigation.js'
 import { calculateEndTime, getDraftDurationMinutes, formatTime12 } from '../../../lib/bookingTimeUtils.js'
+import { useSocket } from '../../../context/SocketContext.jsx'
 import { scrollAppToTop } from '../../../lib/viewportLock.js'
 import { formatDurationMinutes } from '../../../lib/individualBookings.js'
 
@@ -97,6 +99,7 @@ function BookingPrimaryButton({ children, className = '', ...rest }) {
 export function IndividualBookingFlowPage() {
   const navigate = useNavigate()
   const { realUser } = useAuth()
+  const socket = useSocket()
   const location = useLocation()
   const reduce = useReducedMotion()
   const [searchParams] = useSearchParams()
@@ -163,6 +166,7 @@ export function IndividualBookingFlowPage() {
   }, [realUser, draft.contractorServices, availableServicesList])
 
   const [calculatedBill, setCalculatedBill] = useState(null)
+  const [walletBalance, setWalletBalance] = useState(0)
   const [isCalculating, setIsCalculating] = useState(false)
   const [isCreating, setIsCreating] = useState(false)
   const [reviewOpen, setReviewOpen] = useState(false)
@@ -599,8 +603,29 @@ export function IndividualBookingFlowPage() {
         if (Array.isArray(res.data?.durationOptions)) setGlobalDurationOptions(res.data.durationOptions)
       }
     }).catch(() => {})
-    return () => { cancelled = true }
-  }, [])
+    const refreshWallet = () => {
+      if (!realUser?._id) return
+      walletsApi.getMyWallet().then((res) => {
+        if (!cancelled) {
+          const available = Number(res.data?.summary?.withdrawable) || 0
+          setWalletBalance(available)
+          setCalculatedBill((prev) => (prev ? { ...prev, walletAvailable: available } : prev))
+        }
+      }).catch(() => {})
+    }
+    refreshWallet()
+    if (socket) {
+      socket.on('WALLET_UPDATED', refreshWallet)
+      socket.on('BOOKING_FAILED', refreshWallet)
+    }
+    return () => {
+      cancelled = true
+      if (socket) {
+        socket.off('WALLET_UPDATED', refreshWallet)
+        socket.off('BOOKING_FAILED', refreshWallet)
+      }
+    }
+  }, [realUser?._id, step, socket])
 
   useEffect(() => {
     if (realUser?.role === 'contractor' && draft.bookingType !== 'scheduled') {
@@ -856,7 +881,9 @@ export function IndividualBookingFlowPage() {
       const rawAmount = completedBill.isContractorBooking
         ? completedBill.completedTotalAmount
         : activeBooking.totalAmount
-      const payAmount = Math.max(1, Math.round(Number(rawAmount) || 0))
+      const walletUsed = Number(activeBooking.walletAmountUsed) || 0
+      const remainingAmount = Math.max(0, (Number(rawAmount) || 0) - walletUsed)
+      const payAmount = Math.max(1, Math.round(remainingAmount))
       const targetBookingId = activeBooking._id || activeBookingId
 
       const payRes = await paymentsApi.initPayment({
@@ -1022,6 +1049,7 @@ export function IndividualBookingFlowPage() {
         lat: draft.lat || 28.6139,
         lng: draft.lng || 77.2090,
         paymentMethod: ['ONLINE', 'CASH'].includes(resolvedPaymentMethod) ? resolvedPaymentMethod : 'CASH',
+        useWallet: Boolean(draft.useWallet),
         notes: draft.notes,
         durationKind: draft.durationKind,
         durationDays: days,
@@ -1544,6 +1572,18 @@ export function IndividualBookingFlowPage() {
                     <span>Total</span>
                     <span>₹{completedBill.completedTotalAmount.toLocaleString('en-IN')}</span>
                   </div>
+                  {(activeBooking?.walletAmountUsed || 0) > 0 && (
+                    <>
+                      <div className="mt-1 flex justify-between text-xs font-bold text-emerald-700">
+                        <span>Paid via Wallet</span>
+                        <span>-₹{activeBooking.walletAmountUsed.toLocaleString('en-IN')}</span>
+                      </div>
+                      <div className="mt-1 flex justify-between text-sm font-extrabold text-brand">
+                        <span>Net Payable</span>
+                        <span>₹{Math.max(0, completedBill.completedTotalAmount - activeBooking.walletAmountUsed).toLocaleString('en-IN')}</span>
+                      </div>
+                    </>
+                  )}
                 </div>
               </div>
             )}
@@ -1821,7 +1861,7 @@ export function IndividualBookingFlowPage() {
               </div>
               <h3 className="text-xl font-bold text-slate-900 mb-2">Cash Payment</h3>
               <p className="text-sm text-slate-500 mb-6 leading-relaxed">
-                Please hand over <span className="font-bold text-slate-900">₹{activeBooking?.totalAmount?.toLocaleString('en-IN') || 0}</span> in cash to the worker. Click the button below once paid.
+                Please hand over <span className="font-bold text-slate-900">₹{Math.max(0, (activeBooking?.totalAmount || 0) - (activeBooking?.walletAmountUsed || 0)).toLocaleString('en-IN')}</span> in cash to the worker. Click the button below once paid.
               </p>
               <button
                 type="button"
@@ -2366,8 +2406,50 @@ export function IndividualBookingFlowPage() {
                     <span>Total</span>
                     <span>{formatInr(calculatedBill.totalAmount)}</span>
                   </div>
+                  {(() => {
+                    const available = Math.max(walletBalance || 0, calculatedBill?.walletAvailable || 0)
+                    const applied = draft.useWallet ? Math.min(available, calculatedBill.totalAmount || 0) : 0
+                    if (applied <= 0) return null
+                    const remaining = Math.max(0, (calculatedBill.totalAmount || 0) - applied)
+                    return (
+                      <>
+                        <div className="mt-1 flex justify-between font-semibold text-emerald-700">
+                          <span>Wallet balance used</span>
+                          <span>-{formatInr(applied)}</span>
+                        </div>
+                        <div className="mt-1.5 flex justify-between border-t border-slate-100 pt-1.5 text-base font-extrabold text-brand">
+                          <span>Payable amount</span>
+                          <span>{formatInr(remaining)}</span>
+                        </div>
+                      </>
+                    )
+                  })()}
                 </div>
               </div>
+
+              {Math.max(walletBalance || 0, calculatedBill?.walletAvailable || 0) > 0 && (
+                <div className="lc-booking-flow-card">
+                  <label className="flex cursor-pointer items-center justify-between gap-3">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200/80">
+                        <Wallet className="h-5 w-5" aria-hidden />
+                      </span>
+                      <div className="min-w-0">
+                        <p className="text-sm font-bold text-slate-900">Use KaamExpert Wallet</p>
+                        <p className="text-xs font-medium text-slate-500">
+                          Available balance: <span className="font-bold text-emerald-700">{formatInr(Math.max(walletBalance || 0, calculatedBill?.walletAvailable || 0))}</span>
+                        </p>
+                      </div>
+                    </div>
+                    <input
+                      type="checkbox"
+                      className="h-5 w-5 rounded border-slate-300 text-brand accent-brand cursor-pointer"
+                      checked={Boolean(draft.useWallet)}
+                      onChange={(e) => syncDraft({ useWallet: e.target.checked })}
+                    />
+                  </label>
+                </div>
+              )}
 
               <div className="lc-booking-flow-card space-y-3">
                 <p className="lc-booking-flow-label font-bold text-slate-800">Payment Method</p>
