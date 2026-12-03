@@ -25,6 +25,7 @@ import {
   Star,
   CalendarDays,
   Gift,
+  Building2,
 } from 'lucide-react'
 
 /**
@@ -126,6 +127,7 @@ export const ADMIN_NAV_SECTIONS = [
   {
     title: 'System',
     items: [
+      { to: '/admin/business-setup', label: 'Business Setup', icon: Building2 },
       { to: '/admin/profile', label: 'Profile', icon: UserCog },
       { to: '/admin/settings', label: 'Settings', icon: Settings },
       { to: '/admin/reviews', label: 'Reviews & Ratings', icon: Star },
@@ -134,6 +136,7 @@ export const ADMIN_NAV_SECTIONS = [
 ]
 
 const ROUTE_TITLES = [
+  { prefix: '/admin/business-setup', title: 'Business Setup' },
   { prefix: '/admin/profile', title: 'Profile' },
   { prefix: '/admin/complaints', title: 'Complaints' },
   { prefix: '/admin/settings', title: 'Settings' },

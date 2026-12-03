@@ -23,12 +23,22 @@ export const legalPath = (audience, type) => {
 export const DEFAULT_COMPANY = {
   brandName: 'Kaam Expert',
   legalName: 'Kaam Expert',
+  tagline: 'Verified Workforce & Home Services',
   cin: 'U70200MP2024PTC070197',
+  gstin: '',
   address: 'EWS C 47 Housing Board Colony, Sehore, Madhya Pradesh, 466001, India',
   phone: '6267752613',
+  supportPhone: '',
   email: 'kaamexpertnew@gmail.com',
   website: 'https://kaamexpert.in',
   supportHours: 'Monday to Saturday, 9:00 AM – 7:00 PM',
+  invoiceFooterNote: 'This is a computer-generated invoice and does not require a physical signature.',
+  footerDescription:
+    'Verified construction labour, on demand—built for India’s contractors, builders, and hardworking crews.',
+  copyrightText: '',
+  linkedinUrl: 'https://www.linkedin.com/company/kaamexpert',
+  twitterUrl: 'https://twitter.com/kaamexpert',
+  instagramUrl: 'https://www.instagram.com/kaamexpert',
 }
 
 export function formatPhone(phone) {
@@ -50,7 +60,8 @@ function fillPlaceholders(text, company) {
     legal_name: c.legalName,
     cin: c.cin,
     address: c.address,
-    phone: formatPhone(c.phone),
+    phone: formatPhone(c.supportPhone || c.phone),
+    support_phone: formatPhone(c.supportPhone || c.phone),
     email: c.email,
     website: c.website,
     support_hours: c.supportHours,

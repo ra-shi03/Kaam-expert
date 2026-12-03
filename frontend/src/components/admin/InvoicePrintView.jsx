@@ -1,7 +1,9 @@
 import React from 'react'
 import { getInvoiceBreakdown } from '../../lib/invoicePdf.js'
+import { useBranding } from '../../context/BrandingContext.jsx'
 
 export default function InvoicePrintView({ data }) {
+  const { companyInfo, logoUrl, hasCustomLogo } = useBranding()
   if (!data) return null
   const { invoice, booking } = data
   const {
@@ -48,15 +50,33 @@ export default function InvoicePrintView({ data }) {
 
   return (
     <div className="bg-white text-slate-900 mx-auto w-full min-h-[297mm] [print-color-adjust:exact]">
-      {/* Branded Navy Header matching PDF & Customer App Invoice */}
-      <div className="bg-[#002b5c] text-white px-10 py-8 flex justify-between items-start">
-        <div>
-          <h1 className="text-2xl font-black tracking-tight">KAAMEXPERT</h1>
-          <p className="text-xs text-blue-100/85 mt-1">Verified Workforce &amp; Home Services</p>
-          <p className="text-[11px] text-blue-200/80 mt-2">123 Tech Park, Phase 1, Mumbai, Maharashtra 400001</p>
-          <p className="text-[11px] text-blue-200/80">GSTIN: 27AABCT1234F1Z5</p>
+      {/* Branded Navy Header matching Business Setup, PDF & Customer App Invoice */}
+      <div className="bg-[#002b5c] text-white px-10 py-8 flex justify-between items-start gap-6">
+        <div className="min-w-0">
+          <div className="flex items-center gap-3">
+            {hasCustomLogo && logoUrl ? (
+              <img src={logoUrl} alt="" className="h-10 w-10 rounded-xl bg-white p-1 object-contain shrink-0" />
+            ) : null}
+            <div>
+              <h1 className="text-2xl font-black tracking-tight uppercase">
+                {companyInfo?.brandName || companyInfo?.legalName || 'Kaam Expert'}
+              </h1>
+              {companyInfo?.tagline ? (
+                <p className="text-xs text-blue-100/85 mt-0.5">{companyInfo.tagline}</p>
+              ) : null}
+            </div>
+          </div>
+          {companyInfo?.address ? (
+            <p className="text-[11px] text-blue-200/85 mt-2.5 max-w-md">{companyInfo.address}</p>
+          ) : null}
+          <div className="flex flex-wrap gap-x-4 gap-y-0.5 text-[11px] text-blue-200/85 mt-1">
+            {companyInfo?.gstin ? <span>GSTIN: {companyInfo.gstin}</span> : null}
+            {!companyInfo?.gstin && companyInfo?.cin ? <span>CIN: {companyInfo.cin}</span> : null}
+            {companyInfo?.phone ? <span>Ph: +91 {companyInfo.phone}</span> : null}
+            {companyInfo?.email ? <span>{companyInfo.email}</span> : null}
+          </div>
         </div>
-        <div className="text-right">
+        <div className="text-right shrink-0">
           <p className="text-xl font-black tracking-wide uppercase">Tax Invoice</p>
           <p className="font-mono text-sm font-bold text-blue-100 mt-1.5">Invoice #{invoiceNumber}</p>
           <p className="text-xs text-blue-200/85 mt-0.5">Date: {date}</p>
@@ -196,8 +216,10 @@ export default function InvoicePrintView({ data }) {
 
         {/* Footer */}
         <div className="mt-14 pt-6 border-t border-slate-200 text-xs text-slate-500">
-          <p className="font-bold text-slate-700">Thank you for choosing KaamExpert.</p>
-          <p className="mt-1">This is a computer-generated invoice and does not require a physical signature.</p>
+          <p className="font-bold text-slate-700">Thank you for choosing {companyInfo?.brandName || 'Kaam Expert'}.</p>
+          <p className="mt-1">
+            {companyInfo?.invoiceFooterNote || 'This is a computer-generated invoice and does not require a physical signature.'}
+          </p>
         </div>
       </div>
     </div>

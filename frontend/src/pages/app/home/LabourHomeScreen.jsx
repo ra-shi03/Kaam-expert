@@ -77,6 +77,7 @@ import {
 } from '../../../lib/labourNotifications.js'
 import { getLabourBookingShare } from '../../../lib/bookingLabourShare.js'
 import { useNotifications } from '../../../hooks/useNotifications.js'
+import { useBranding } from '../../../context/BrandingContext.jsx'
 
 function getTimeGreeting() {
   const h = new Date().getHours()
@@ -132,6 +133,9 @@ function SafetyBannerIcon({ icon }) {
 export function LabourHomeScreen({ user }) {
   const reduce = useReducedMotion()
   const navigate = useNavigate()
+  const { companyInfo } = useBranding()
+  const supportDial = companyInfo?.supportPhone || companyInfo?.phone || LABOUR_SUPPORT_PHONE
+  const emergencyDial = companyInfo?.supportPhone || companyInfo?.phone || LABOUR_EMERGENCY_PHONE
   const now = useNow(1000)
   const [wallet, setWallet] = useState(readWalletState)
   const [jobs, setJobs] = useState({ offers: [], active: [], history: [] }) // legacy fallback if needed
@@ -1050,21 +1054,21 @@ export function LabourHomeScreen({ user }) {
           <AppSectionHeader title="Support & emergency" className="mb-2 px-0.5" />
           <div className="grid gap-2">
             <a
-              href={`tel:${LABOUR_SUPPORT_PHONE}`}
+              href={`tel:${supportDial}`}
               className="flex items-center gap-3 rounded-2xl border border-sky-200/80 bg-sky-50 px-4 py-3 text-left transition hover:bg-sky-100/80 active:scale-[0.98]"
             >
               <Phone className="h-6 w-6 text-sky-700" aria-hidden />
               <span className="flex-1 text-sm font-extrabold text-sky-950">Call support</span>
             </a>
             <a
-              href={`tel:${LABOUR_EMERGENCY_PHONE}`}
+              href={`tel:${emergencyDial}`}
               className="flex items-center gap-3 rounded-2xl border border-rose-300/80 bg-rose-50 px-4 py-3 text-left transition hover:bg-rose-100/80 active:scale-[0.98]"
             >
               <AlertTriangle className="h-6 w-6 text-rose-700" aria-hidden />
               <span className="flex-1 text-sm font-extrabold text-rose-950">Emergency</span>
             </a>
             <a
-              href={whatsAppSupportUrl()}
+              href={whatsAppSupportUrl(undefined, supportDial)}
               target="_blank"
               rel="noopener noreferrer"
               className="flex items-center gap-3 rounded-2xl border border-blue-300/80 bg-blue-50 px-4 py-3 text-left transition hover:bg-blue-100/80 active:scale-[0.98]"

@@ -73,7 +73,25 @@ export function getInvoiceBreakdown({ invoice, booking }) {
   }
 }
 
-export function buildInvoicePdfBytes({ invoice, booking }) {
+export function buildInvoicePdfBytes({ invoice, booking, companyInfo }) {
+  const company = {
+    brandName: 'Kaam Expert',
+    legalName: 'Kaam Expert',
+    tagline: 'Verified Workforce & Home Services',
+    gstin: '',
+    cin: '',
+    address: '',
+    phone: '',
+    email: '',
+    invoiceFooterNote: 'This is a computer-generated invoice and does not require a physical signature.',
+    ...(companyInfo || {}),
+  }
+  const brandTitle = (company.brandName || company.legalName || 'Kaam Expert').toUpperCase()
+  const tagline = company.tagline || 'Verified Workforce & Home Services'
+  const taxLine = company.gstin ? `GSTIN: ${company.gstin}` : company.cin ? `CIN: ${company.cin}` : ''
+  const addressLines = company.address ? wrapText(company.address, 48).slice(0, 2) : []
+  const contactLine = [company.phone ? `+91 ${company.phone}` : '', company.email || ''].filter(Boolean).join('  |  ')
+
   const W = 595.28
   const H = 841.89
   const M = 44
@@ -120,16 +138,26 @@ export function buildInvoicePdfBytes({ invoice, booking }) {
       : booking?.laborId?.fullName || ''
 
   // Top Header Banner
-  drawRect(0, H - 108, W, 108, [0.0, 0.17, 0.36])
-  drawText('KAAMEXPERT', M, H - 42, 18, 'F2', [1, 1, 1])
-  drawText('Verified Workforce & Home Services', M, H - 59, 9.5, 'F1', [0.78, 0.86, 0.96])
-  drawText('GSTIN: 27AABCT1234F1Z5', M, H - 75, 8.5, 'F1', [0.72, 0.81, 0.93])
+  drawRect(0, H - 122, W, 122, [0.0, 0.17, 0.36])
+  drawText(brandTitle, M, H - 36, 17, 'F2', [1, 1, 1])
+  drawText(tagline, M, H - 52, 9.5, 'F1', [0.78, 0.86, 0.96])
+  let headerLeftY = H - 67
+  for (const addrLine of addressLines) {
+    drawText(addrLine, M, headerLeftY, 8.2, 'F1', [0.74, 0.83, 0.94])
+    headerLeftY -= 11
+  }
+  if (taxLine) {
+    drawText(taxLine, M, headerLeftY, 8.2, 'F1', [0.72, 0.81, 0.93])
+  }
 
-  drawRightText('TAX INVOICE', W - M, H - 42, 16, 'F2', [1, 1, 1])
-  drawRightText(`Invoice #${invoiceNumber}`, W - M, H - 60, 10, 'F2', [0.92, 0.96, 1])
-  drawRightText(`Date: ${issuedDate}`, W - M, H - 76, 9, 'F1', [0.78, 0.86, 0.96])
+  drawRightText('TAX INVOICE', W - M, H - 36, 16, 'F2', [1, 1, 1])
+  drawRightText(`Invoice #${invoiceNumber}`, W - M, H - 54, 10, 'F2', [0.92, 0.96, 1])
+  drawRightText(`Date: ${issuedDate}`, W - M, H - 70, 9, 'F1', [0.78, 0.86, 0.96])
+  if (contactLine) {
+    drawRightText(contactLine, W - M, H - 86, 8, 'F1', [0.72, 0.81, 0.93])
+  }
 
-  let y = H - 140
+  let y = H - 152
 
   // Bill To & Booking Meta
   drawText('BILL TO', M, y, 8.5, 'F2', [0.45, 0.50, 0.58])
@@ -246,9 +274,16 @@ export function buildInvoicePdfBytes({ invoice, booking }) {
   }
 
   // Footer
-  drawLine(M, 78, W - M, 78)
-  drawText('Thank you for choosing KaamExpert.', M, 58, 9.5, 'F2', [0.30, 0.35, 0.43])
-  drawText('This is a computer-generated invoice and does not require a physical signature.', M, 44, 8.5, 'F1', [0.50, 0.55, 0.62])
+  drawLine(M, 82, W - M, 82)
+  drawText(`Thank you for choosing ${company.brandName || 'Kaam Expert'}.`, M, 62, 9.5, 'F2', [0.30, 0.35, 0.43])
+  drawText(
+    company.invoiceFooterNote || 'This is a computer-generated invoice and does not require a physical signature.',
+    M,
+    47,
+    8.5,
+    'F1',
+    [0.50, 0.55, 0.62],
+  )
 
   const contentStream = cmds.join('\n')
   const encoder = new TextEncoder()
@@ -280,14 +315,15 @@ export function buildInvoicePdfBytes({ invoice, booking }) {
   return encoder.encode(pdf)
 }
 
-export function downloadInvoicePdf({ invoice, booking }) {
-  const bytes = buildInvoicePdfBytes({ invoice, booking })
+export function downloadInvoicePdf({ invoice, booking, companyInfo }) {
+  const bytes = buildInvoicePdfBytes({ invoice, booking, companyInfo })
   const blob = new Blob([bytes], { type: 'application/pdf' })
   const url = URL.createObjectURL(blob)
   const link = document.createElement('a')
+  const safeBrand = sanitizePdfText(companyInfo?.brandName || 'KaamExpert').replace(/[^A-Za-z0-9_-]/g, '') || 'KaamExpert'
   const safeInv = sanitizePdfText(invoice?.invoiceNumber || booking?._id || 'invoice').replace(/[^A-Za-z0-9_-]/g, '')
   link.href = url
-  link.download = `KaamExpert-Invoice-${safeInv}.pdf`
+  link.download = `${safeBrand}-Invoice-${safeInv}.pdf`
   document.body.appendChild(link)
   link.click()
   document.body.removeChild(link)

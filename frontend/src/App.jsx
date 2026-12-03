@@ -25,6 +25,7 @@ const AdminBookingsPage = lazy(() => import('./pages/admin/AdminBookingsPage.jsx
 
 const AdminBillingPage = lazy(() => import('./pages/admin/AdminBillingPage.jsx').then((m) => ({ default: m.AdminBillingPage })))
 const AdminSettingsPage = lazy(() => import('./pages/admin/AdminSettingsPage.jsx').then((m) => ({ default: m.AdminSettingsPage })))
+const AdminBusinessSetupPage = lazy(() => import('./pages/admin/AdminBusinessSetupPage.jsx').then((m) => ({ default: m.AdminBusinessSetupPage })))
 const AdminReportsPage = lazy(() => import('./pages/admin/AdminReportsPage.jsx').then((m) => ({ default: m.AdminReportsPage })))
 const AdminZoneManagementPage = lazy(() => import('./pages/admin/AdminZoneManagementPage.jsx').then((m) => ({ default: m.AdminZoneManagementPage })))
 const AdminBannersPage = lazy(() => import('./pages/admin/AdminBannersPage.jsx').then((m) => ({ default: m.AdminBannersPage })))
@@ -159,6 +160,7 @@ function App() {
             <Route path="profile" element={<AdminProfilePage />} />
             <Route path="reports" element={<AdminReportsPage />} />
             <Route path="settings" element={<AdminSettingsPage />} />
+            <Route path="business-setup" element={<AdminBusinessSetupPage />} />
             <Route path="zones" element={<AdminZonesPage />} />
             <Route path="zone-management" element={<AdminZoneManagementPage />} />
             <Route path="platform-fee" element={<AdminPlatformFeePage />} />

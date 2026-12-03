@@ -574,14 +574,14 @@ export function AppSupportPage() {
       <section>
         <AppSectionHeader title="Other ways to reach us" className="mb-3 px-0.5" />
         <div className="grid gap-3 sm:grid-cols-2">
-          <a href={telHref(company.phone)} className="block transition hover:scale-[1.02] active:scale-[0.98]">
+          <a href={telHref(company.supportPhone || company.phone)} className="block transition hover:scale-[1.02] active:scale-[0.98]">
             <GlassPanel className="h-full border-slate-200/90 p-4 ring-1 ring-slate-100/90">
               <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-sky-50 text-sky-700 ring-1 ring-sky-100">
                 <Phone className="h-5 w-5" aria-hidden />
               </div>
               <p className="mt-3 text-sm font-extrabold text-slate-900">Phone helpline</p>
               <p className="mt-1 text-xs leading-relaxed text-slate-500">
-                Call {formatPhone(company.phone)} · {company.supportHours}
+                Call {formatPhone(company.supportPhone || company.phone)} · {company.supportHours}
               </p>
             </GlassPanel>
           </a>

@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom'
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import { CheckCircle2, Download, FileText, Printer, User, X } from 'lucide-react'
 import InvoicePrintView from '../admin/InvoicePrintView.jsx'
+import { useBranding } from '../../context/BrandingContext.jsx'
 import { downloadInvoicePdf, getInvoiceBreakdown } from '../../lib/invoicePdf.js'
 
 /**
@@ -12,6 +13,7 @@ import { downloadInvoicePdf, getInvoiceBreakdown } from '../../lib/invoicePdf.js
  */
 export function BookingInvoiceModal({ data, onClose }) {
   const reduce = useReducedMotion()
+  const { companyInfo, logoUrl, hasCustomLogo } = useBranding()
 
   useEffect(() => {
     if (!data) return
@@ -56,7 +58,7 @@ export function BookingInvoiceModal({ data, onClose }) {
   } = getInvoiceBreakdown({ invoice, booking })
 
   const handleDownloadPdf = () => {
-    downloadInvoicePdf({ invoice, booking })
+    downloadInvoicePdf({ invoice, booking, companyInfo })
   }
 
   const modalContent = (
@@ -80,11 +82,21 @@ export function BookingInvoiceModal({ data, onClose }) {
             {/* Brand Header */}
             <div className="shrink-0 bg-linear-to-r from-[#001a38] via-[#002b5c] to-brand px-5 py-4 text-white flex items-center justify-between">
               <div className="flex items-center gap-3 min-w-0">
-                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white/15 ring-1 ring-white/25">
-                  <FileText className="h-5 w-5" aria-hidden />
-                </span>
+                {hasCustomLogo && logoUrl ? (
+                  <img
+                    src={logoUrl}
+                    alt={companyInfo?.brandName || 'Business Logo'}
+                    className="h-10 w-10 shrink-0 rounded-xl bg-white p-1 object-contain ring-1 ring-white/25"
+                  />
+                ) : (
+                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white/15 ring-1 ring-white/25">
+                    <FileText className="h-5 w-5" aria-hidden />
+                  </span>
+                )}
                 <div className="min-w-0">
-                  <p className="text-[11px] font-bold uppercase tracking-wider text-white/75">Tax Invoice</p>
+                  <p className="text-[11px] font-bold uppercase tracking-wider text-white/75 truncate">
+                    {companyInfo?.brandName || 'Kaam Expert'} · Tax Invoice
+                  </p>
                   <p className="truncate font-mono text-sm font-black">#{invoiceNumber}</p>
                 </div>
               </div>
@@ -220,6 +232,31 @@ export function BookingInvoiceModal({ data, onClose }) {
                     </div>
                   </>
                 )}
+              </div>
+
+              {/* Issued By (Business Setup details) */}
+              <div className="rounded-2xl border border-slate-100 bg-slate-50/60 px-4 py-3 text-[11px] text-slate-500 space-y-1">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-bold text-slate-700">
+                    {companyInfo?.legalName || companyInfo?.brandName || 'Kaam Expert'}
+                  </span>
+                  {companyInfo?.gstin ? (
+                    <span className="font-mono text-[10px] font-semibold text-slate-600">GSTIN: {companyInfo.gstin}</span>
+                  ) : companyInfo?.cin ? (
+                    <span className="font-mono text-[10px] font-semibold text-slate-600">CIN: {companyInfo.cin}</span>
+                  ) : null}
+                </div>
+                {companyInfo?.address ? <p className="leading-snug">{companyInfo.address}</p> : null}
+                {companyInfo?.phone || companyInfo?.email ? (
+                  <p className="text-[10px] text-slate-400">
+                    {[companyInfo?.phone ? `+91 ${companyInfo.phone}` : '', companyInfo?.email || ''].filter(Boolean).join(' · ')}
+                  </p>
+                ) : null}
+                {companyInfo?.invoiceFooterNote ? (
+                  <p className="border-t border-slate-200/70 pt-1.5 text-[10px] text-slate-400">
+                    {companyInfo.invoiceFooterNote}
+                  </p>
+                ) : null}
               </div>
             </div>
 

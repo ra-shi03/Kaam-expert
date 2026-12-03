@@ -5,6 +5,7 @@ import { ArrowRight, HardHat, Menu, X } from 'lucide-react'
 import { Container } from '../ui/Container'
 import { SITE } from '../../data/landingContent'
 import { useAuth } from '../../hooks/useAuth.js'
+import { useBranding } from '../../context/BrandingContext.jsx'
 import { USER_ROLES } from '../../constants/userRoles.js'
 import { writeBootRole } from '../../lib/bootPersona.js'
 
@@ -26,6 +27,8 @@ export function Navbar() {
   const progress = useSpring(scrollYProgress, { stiffness: 140, damping: 30, mass: 0.3 })
   const navigate = useNavigate()
   const { user, realUser, logout } = useAuth()
+  const { logoUrl, hasCustomLogo, companyInfo } = useBranding()
+  const brandName = companyInfo?.brandName || SITE.name
 
   const handleHireLabour = (e) => {
     if (e?.preventDefault) e.preventDefault()
@@ -131,11 +134,15 @@ export function Navbar() {
             href="#hero"
             className="flex items-center gap-2.5 rounded-xl focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
           >
-            <span className="flex h-9 w-9 items-center justify-center rounded-2xl bg-gradient-to-br from-brand-bright to-brand text-white shadow-md shadow-brand/20">
-              <HardHat className="h-5 w-5" strokeWidth={2} aria-hidden />
-            </span>
+            {hasCustomLogo && logoUrl ? (
+              <img src={logoUrl} alt={brandName} className="h-9 w-9 rounded-2xl object-contain bg-white p-0.5 shadow-sm ring-1 ring-slate-200" />
+            ) : (
+              <span className="flex h-9 w-9 items-center justify-center rounded-2xl bg-gradient-to-br from-brand-bright to-brand text-white shadow-md shadow-brand/20">
+                <HardHat className="h-5 w-5" strokeWidth={2} aria-hidden />
+              </span>
+            )}
             <span className="text-lg font-black tracking-tight text-slate-900 whitespace-nowrap">
-              {SITE.name}
+              {brandName}
             </span>
           </a>
         </div>

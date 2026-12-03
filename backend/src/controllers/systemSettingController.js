@@ -138,7 +138,36 @@ export const updateKycReviewMessage = asyncHandler(async (req, res) => {
   return sendSuccess(res, { message: 'KYC review message updated', data: { kycReviewMessage: settings.kycReviewMessage } })
 })
 
-const COMPANY_FIELDS = ['brandName', 'legalName', 'cin', 'address', 'phone', 'email', 'website', 'supportHours']
+const COMPANY_FIELDS = [
+  'brandName',
+  'legalName',
+  'tagline',
+  'cin',
+  'gstin',
+  'address',
+  'phone',
+  'supportPhone',
+  'email',
+  'website',
+  'supportHours',
+  'invoiceFooterNote',
+  'footerDescription',
+  'copyrightText',
+  'linkedinUrl',
+  'twitterUrl',
+  'instagramUrl',
+]
+
+function emitBusinessSetupUpdated(settings) {
+  try {
+    getIo().emit('BUSINESS_SETUP_UPDATED', {
+      companyInfo: settings?.companyInfo,
+      branding: settings?.branding,
+    })
+  } catch {
+    // Socket may not be initialized in standalone scripts
+  }
+}
 
 export const updateCompanyInfo = asyncHandler(async (req, res) => {
   let settings = await SystemSetting.findOne({ configKey: 'master_config' })
@@ -147,6 +176,7 @@ export const updateCompanyInfo = asyncHandler(async (req, res) => {
     if (req.body[key] !== undefined) settings.set(`companyInfo.${key}`, String(req.body[key]).trim())
   }
   await settings.save()
+  emitBusinessSetupUpdated(settings)
   return sendSuccess(res, { message: 'Company details updated', data: { companyInfo: settings.companyInfo } })
 })
 
@@ -262,6 +292,7 @@ export const uploadBranding = asyncHandler(async (req, res) => {
   }
 
   await settings.save()
+  emitBusinessSetupUpdated(settings)
 
   return sendSuccess(res, { message: `${type} uploaded successfully`, data: { branding: settings.branding } })
 })
@@ -286,6 +317,7 @@ export const deleteBranding = asyncHandler(async (req, res) => {
   }
 
   await settings.save()
+  emitBusinessSetupUpdated(settings)
 
   return sendSuccess(res, { message: `${type} deleted successfully`, data: { branding: settings.branding } })
 })

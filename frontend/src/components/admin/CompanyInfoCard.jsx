@@ -1,13 +1,15 @@
 import { useEffect, useState } from 'react'
 import { Building2, Check, Loader2 } from 'lucide-react'
 import { adminSettingsApi, getPublicSettings } from '../../api/adminSettingsApi.js'
+import { useBranding } from '../../context/BrandingContext.jsx'
 import { DEFAULT_COMPANY } from '../../lib/legalContent.js'
 
 const FIELDS = [
   { key: 'brandName', label: 'Brand name', hint: 'Shown in headings, e.g. Kaam Expert' },
   { key: 'legalName', label: 'Registered company name', hint: 'Exact name as per your incorporation certificate' },
   { key: 'cin', label: 'CIN', hint: 'Corporate Identification Number' },
-  { key: 'phone', label: 'Customer care number', hint: '10-digit number' },
+  { key: 'phone', label: 'Business phone', hint: '10-digit number' },
+  { key: 'supportPhone', label: 'Support helpline number', hint: 'Optional; defaults to business phone if blank' },
   { key: 'email', label: 'Company email', hint: 'Used for support and grievances', type: 'email' },
   { key: 'website', label: 'Website', hint: 'https://kaamexpert.in' },
   { key: 'supportHours', label: 'Support hours', hint: 'e.g. Monday to Saturday, 9:00 AM – 7:00 PM' },
@@ -15,6 +17,7 @@ const FIELDS = [
 ]
 
 export function CompanyInfoCard() {
+  const { refreshBranding } = useBranding()
   const [form, setForm] = useState(DEFAULT_COMPANY)
   const [saving, setSaving] = useState(false)
   const [saved, setSaved] = useState(false)
@@ -38,6 +41,7 @@ export function CompanyInfoCard() {
     try {
       const res = await adminSettingsApi.updateCompanyInfo(form)
       if (res.data?.companyInfo) setForm({ ...DEFAULT_COMPANY, ...res.data.companyInfo })
+      await refreshBranding()
       setSaved(true)
       setTimeout(() => setSaved(false), 3000)
     } catch (err) {

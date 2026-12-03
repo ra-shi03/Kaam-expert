@@ -85,11 +85,13 @@ const systemSettingSchema = new mongoose.Schema(
     freeTrialMessage: { type: String, default: 'Welcome! Enjoy your free trial period.' },
     /** Shown to labourers on the KYC screen while their video KYC is waiting for review */
     kycReviewMessage: { type: String, default: 'Usually reviewed within 1–2 business days.', maxlength: 300 },
-    /** Company details shown on the public Privacy / Terms / Support pages */
+    /** Company / Business Setup details shown across invoices, website, and legal/support pages */
     companyInfo: {
       brandName: { type: String, default: 'Kaam Expert', trim: true, maxlength: 120 },
       legalName: { type: String, default: 'Kaam Expert', trim: true, maxlength: 160 },
+      tagline: { type: String, default: 'Verified Workforce & Home Services', trim: true, maxlength: 200 },
       cin: { type: String, default: 'U70200MP2024PTC070197', trim: true, maxlength: 40 },
+      gstin: { type: String, default: '', trim: true, maxlength: 40 },
       address: {
         type: String,
         default: 'EWS C 47 Housing Board Colony, Sehore, Madhya Pradesh, 466001, India',
@@ -97,9 +99,26 @@ const systemSettingSchema = new mongoose.Schema(
         maxlength: 400,
       },
       phone: { type: String, default: '6267752613', trim: true, maxlength: 20 },
+      supportPhone: { type: String, default: '', trim: true, maxlength: 20 },
       email: { type: String, default: 'kaamexpertnew@gmail.com', trim: true, maxlength: 120 },
       website: { type: String, default: 'https://kaamexpert.in', trim: true, maxlength: 160 },
       supportHours: { type: String, default: 'Monday to Saturday, 9:00 AM – 7:00 PM', trim: true, maxlength: 160 },
+      invoiceFooterNote: {
+        type: String,
+        default: 'This is a computer-generated invoice and does not require a physical signature.',
+        trim: true,
+        maxlength: 300,
+      },
+      footerDescription: {
+        type: String,
+        default: 'Verified construction labour, on demand—built for India’s contractors, builders, and hardworking crews.',
+        trim: true,
+        maxlength: 300,
+      },
+      copyrightText: { type: String, default: '', trim: true, maxlength: 200 },
+      linkedinUrl: { type: String, default: 'https://www.linkedin.com/company/kaamexpert', trim: true, maxlength: 200 },
+      twitterUrl: { type: String, default: 'https://twitter.com/kaamexpert', trim: true, maxlength: 200 },
+      instagramUrl: { type: String, default: 'https://www.instagram.com/kaamexpert', trim: true, maxlength: 200 },
     },
     subscriptionStartHour: { type: Number, default: 8 },  // 8 AM
     subscriptionEndHour: { type: Number, default: 20 },   // 8 PM

@@ -142,7 +142,8 @@ export function offerDistanceKm(offerId) {
   return (h % 8) + 1
 }
 
-export function whatsAppSupportUrl(message = 'Hi KaamExpert, I need help on site.') {
-  const phone = LABOUR_SUPPORT_PHONE.replace(/\D/g, '')
-  return `https://wa.me/91${phone.slice(-10)}?text=${encodeURIComponent(message)}`
+export function whatsAppSupportUrl(message = 'Hi KaamExpert, I need help on site.', supportPhone = LABOUR_SUPPORT_PHONE) {
+  const digits = String(supportPhone || LABOUR_SUPPORT_PHONE).replace(/\D/g, '')
+  const local = digits.length >= 10 ? digits.slice(-10) : digits
+  return `https://wa.me/91${local}?text=${encodeURIComponent(message)}`
 }
