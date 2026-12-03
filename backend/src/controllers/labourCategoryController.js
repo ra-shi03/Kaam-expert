@@ -10,12 +10,13 @@ export const listGrouped = asyncHandler(async (req, res) => {
   console.log('listGrouped hit! query:', req.query);
 
   const Zone = (await import('../models/Zone.js')).Zone
+  const activeZones = await Zone.find({ isActive: true })
+    .select('_id name city state country')
+    .sort({ city: 1, name: 1 })
+    .lean()
 
   if (city) {
-    const zone = await Zone.findOne({
-      isActive: true,
-      city: { $regex: new RegExp(`^${city}$`, 'i') }
-    }).lean()
+    const zone = activeZones.find((z) => z.city && new RegExp(`^${city}$`, 'i').test(z.city))
     if (zone) {
       userZoneId = String(zone._id)
     }
@@ -23,8 +24,7 @@ export const listGrouped = asyncHandler(async (req, res) => {
   
   if (!userZoneId && address) {
     // Fallback: Check if address contains the zone's city name
-    const activeZones = await Zone.find({ isActive: true }).lean()
-    const matchedZone = activeZones.find(z => address.toLowerCase().includes(z.city.toLowerCase()))
+    const matchedZone = activeZones.find(z => z.city && address.toLowerCase().includes(z.city.toLowerCase()))
     if (matchedZone) {
       userZoneId = String(matchedZone._id)
     }
@@ -151,7 +151,9 @@ export const listGrouped = asyncHandler(async (req, res) => {
     meta: {
       profileKind: LABOUR_GROUP_KIND.PROFILE,
       tradeKind: LABOUR_GROUP_KIND.TRADE,
+      zones: activeZones,
     },
+    zones: activeZones,
   }
 
   return sendSuccess(res, { data })

@@ -359,7 +359,8 @@ function AuthEntryForm({ authGroup = 'users' }) {
       } catch {}
 
         let returnPath = location.state?.from || getRoleHomePath(signedInUser.role)
-        if (mode === 'register' && (signedInUser.role === USER_ROLES.CUSTOMER || signedInUser.role === USER_ROLES.CONTRACTOR)) {
+        const isBookingReturn = typeof location.state?.from === 'string' && location.state.from.startsWith('/app/booking')
+        if (mode === 'register' && !isBookingReturn && (signedInUser.role === USER_ROLES.CUSTOMER || signedInUser.role === USER_ROLES.CONTRACTOR)) {
           returnPath = '/app/profile'
         }
         if (mode === 'register' && signedInUser.role === USER_ROLES.LABOUR) {
@@ -423,7 +424,15 @@ function AuthEntryForm({ authGroup = 'users' }) {
           {step === 'otp' ? 'Verify OTP' : mode === 'login' ? 'Welcome back !' : 'Welcome !'}
         </h1>
         <p className="mt-1.5 text-sm font-medium text-slate-500">
-          {step === 'otp' ? 'Secure verification' : mode === 'login' ? 'Sign in to continue' : 'Join KaamExpert today'}
+          {step === 'otp'
+            ? 'Secure verification'
+            : typeof location.state?.from === 'string' && location.state.from.startsWith('/app/booking')
+              ? mode === 'login'
+                ? 'Sign in to complete your booking'
+                : 'Create your account to complete booking'
+              : mode === 'login'
+                ? 'Sign in to continue'
+                : 'Join KaamExpert today'}
         </p>
       </div>
 

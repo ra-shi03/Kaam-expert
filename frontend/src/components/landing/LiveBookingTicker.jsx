@@ -1,14 +1,9 @@
+import { useMemo } from 'react'
 import { motion, useReducedMotion } from 'framer-motion'
 import { CheckCircle2, Clock, ShieldCheck, Sparkles, Zap } from 'lucide-react'
+import { usePublicCatalog } from '../../hooks/usePublicCatalog.js'
 
-const TICKER_ITEMS = [
-  {
-    icon: Zap,
-    text: 'Brick Masonry booked in Indore Zone',
-    time: '5m ago',
-    badge: 'Dispatched',
-    badgeClass: 'bg-emerald-50 text-emerald-700 ring-emerald-200/80',
-  },
+const TRUST_TICKERS = [
   {
     icon: ShieldCheck,
     text: '100% Aadhaar Verified & Background Checked',
@@ -17,51 +12,64 @@ const TICKER_ITEMS = [
     badgeClass: 'bg-blue-50 text-blue-700 ring-blue-200/80',
   },
   {
-    icon: Clock,
-    text: 'Pipe Leakage Repair dispatched in Bhopal Zone',
-    time: '14m ago',
-    badge: 'Active Job',
-    badgeClass: 'bg-amber-50 text-amber-800 ring-amber-200/80',
-  },
-  {
-    icon: Sparkles,
-    text: 'Wiring Repair completed in Ujjain Zone · 5.0 ★',
-    time: '26m ago',
-    badge: 'Completed',
-    badgeClass: 'bg-emerald-50 text-emerald-700 ring-emerald-200/80',
-  },
-  {
     icon: CheckCircle2,
-    text: 'Instant UPI/Card Payments & Transparent Slabs',
-    time: 'Escrow Protected',
+    text: 'Instant UPI / Cash Settlement & Transparent Slabs',
+    time: 'Verified Pay',
     badge: 'Safe Pay',
     badgeClass: 'bg-sky-50 text-sky-700 ring-sky-200/80',
-  },
-  {
-    icon: Zap,
-    text: 'AC General Service scheduled in Indore Zone',
-    time: '38m ago',
-    badge: 'Scheduled',
-    badgeClass: 'bg-indigo-50 text-indigo-700 ring-indigo-200/80',
-  },
-  {
-    icon: Clock,
-    text: 'Moving & Shifting Helper dispatched in Jaipur',
-    time: '45m ago',
-    badge: 'On the way',
-    badgeClass: 'bg-emerald-50 text-emerald-700 ring-emerald-200/80',
-  },
-  {
-    icon: Sparkles,
-    text: 'Daily Home Cook service confirmed in Raisen Zone',
-    time: '52m ago',
-    badge: 'Confirmed',
-    badgeClass: 'bg-purple-50 text-purple-700 ring-purple-200/80',
   },
 ]
 
 export function LiveBookingTicker() {
   const reduce = useReducedMotion()
+  const { allServices, tradeGroups, zones } = usePublicCatalog()
+
+  const tickerItems = useMemo(() => {
+    const dynamic = []
+    const zoneNames = zones.map((z) => z.city).filter(Boolean)
+
+    allServices.slice(0, 8).forEach((svc, idx) => {
+      const firstSlot = svc.slots?.[0]
+      const rateText = firstSlot
+        ? `₹${firstSlot.finalPrice} (${firstSlot.label})`
+        : `₹${svc.hourlyPrice}/hr`
+      const zoneSuffix =
+        zoneNames.length > 0 ? ` in ${zoneNames[idx % zoneNames.length]} Zone` : ''
+
+      dynamic.push({
+        icon: idx % 2 === 0 ? Zap : Sparkles,
+        text: `${svc.name} · ${svc.subcategoryName}${zoneSuffix}`,
+        time: rateText,
+        badge: svc.categoryName,
+        badgeClass:
+          idx % 2 === 0
+            ? 'bg-emerald-50 text-emerald-700 ring-emerald-200/80'
+            : 'bg-indigo-50 text-indigo-700 ring-indigo-200/80',
+      })
+    })
+
+    if (dynamic.length === 0) {
+      tradeGroups.forEach((g, idx) => {
+        dynamic.push({
+          icon: Clock,
+          text: `${g.name} — verified professionals available`,
+          time: 'Book Online',
+          badge: 'Live Category',
+          badgeClass:
+            idx % 2 === 0
+              ? 'bg-emerald-50 text-emerald-700 ring-emerald-200/80'
+              : 'bg-amber-50 text-amber-800 ring-amber-200/80',
+        })
+      })
+    }
+
+    const combined = [...dynamic, ...TRUST_TICKERS]
+    // Ensure enough width for seamless marquee loop
+    while (combined.length > 0 && combined.length < 6) {
+      combined.push(...combined)
+    }
+    return combined.slice(0, 12)
+  }, [allServices, tradeGroups, zones])
 
   return (
     <div className="relative border-y border-slate-200/80 bg-white/80 py-3 backdrop-blur-md overflow-hidden">
@@ -85,8 +93,7 @@ export function LiveBookingTicker() {
             ease: 'linear',
           }}
         >
-          {/* Double array for seamless infinite loop */}
-          {[...TICKER_ITEMS, ...TICKER_ITEMS].map((item, index) => {
+          {[...tickerItems, ...tickerItems].map((item, index) => {
             const Icon = item.icon
             return (
               <div
@@ -110,4 +117,3 @@ export function LiveBookingTicker() {
     </div>
   )
 }
-

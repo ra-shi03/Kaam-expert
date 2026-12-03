@@ -1,145 +1,116 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { motion } from 'framer-motion'
-import { ArrowRight, CheckCircle2, Clock, MapPin, Sparkles, UserCheck, Wrench } from 'lucide-react'
+import {
+  ArrowRight,
+  CalendarClock,
+  CheckCircle2,
+  Clock,
+  Loader2,
+  MapPin,
+  Sparkles,
+  UserCheck,
+  Wrench,
+  Zap,
+} from 'lucide-react'
 import { createEmptyDraft, writeBookingDraft } from '../../lib/individualBookingDraft.js'
-import { fetchLabourCategoriesGrouped } from '../../api/labourCategoriesApi.js'
-import { DB_CATEGORIES, DB_ZONES } from '../../data/dbServicesSeed.js'
-
-// Authentic categories from project with starting base rates
-const REAL_CATEGORIES = [
-  {
-    id: '6a7b0f75d7b2d517ea3b42fd',
-    name: 'Masonry & Construction',
-    slug: 'masonry-construction',
-    hourly: 115,
-    halfDay: 460,
-    fullDay: 850,
-  },
-  {
-    id: '6a7b0f76d7b2d517ea3b4316',
-    name: 'Plumbing',
-    slug: 'plumbing',
-    hourly: 200,
-    halfDay: 600,
-    fullDay: 1100,
-  },
-  {
-    id: '6a7b0f77d7b2d517ea3b432c',
-    name: 'Electrical',
-    slug: 'electrical-services',
-    hourly: 250,
-    halfDay: 650,
-    fullDay: 1200,
-  },
-  {
-    id: '6a7b0f78d7b2d517ea3b4342',
-    name: 'Air Conditioning & Cooling',
-    slug: 'air-conditioning-cooling',
-    hourly: 300,
-    halfDay: 750,
-    fullDay: 1350,
-  },
-  {
-    id: '6a7b0f78d7b2d517ea3b4355',
-    name: 'Painting & Wall Finishing',
-    slug: 'painting-wall-finishing',
-    hourly: 200,
-    halfDay: 500,
-    fullDay: 950,
-  },
-  {
-    id: '6a7b0f7ad7b2d517ea3b438f',
-    name: 'Housekeeping',
-    slug: 'housekeeping-home-cleaning',
-    hourly: 89,
-    halfDay: 350,
-    fullDay: 650,
-  },
-  {
-    id: '6a7b0f7cd7b2d517ea3b43bd',
-    name: 'Cook Services',
-    slug: 'cook-food-services',
-    hourly: 500,
-    halfDay: 900,
-    fullDay: 1500,
-  },
-  {
-    id: '6a7b0f7cd7b2d517ea3b43ce',
-    name: 'Loader & Moving Services',
-    slug: 'loader-moving-services',
-    hourly: 250,
-    halfDay: 600,
-    fullDay: 1050,
-  },
-]
-
-const SHIFTS = [
-  { id: '1hr', label: '1 - 2 Hours', minutes: 60, key: 'hourly', badge: 'Standard 1h' },
-  { id: '4hr', label: '4 Hours (Half Day)', minutes: 240, key: 'halfDay', badge: 'Save 10%' },
-  { id: '8hr', label: '8 Hours (Full Day)', minutes: 480, key: 'fullDay', badge: 'Best Value' },
-]
+import { getGroupImageUrl } from '../../lib/labourCategoryDisplay.js'
+import { buildWebsiteBookingDraft, usePublicCatalog } from '../../hooks/usePublicCatalog.js'
 
 export function QuickBookingWidget({ onBook }) {
   const navigate = useNavigate()
   const [roleMode, setRoleMode] = useState('customer') // 'customer' | 'contractor'
-  const [categoriesList, setCategoriesList] = useState(REAL_CATEGORIES)
-  const [selectedCatId, setSelectedCatId] = useState(REAL_CATEGORIES[0].id)
-  const [selectedShift, setSelectedShift] = useState('1hr') // Default to 1 hr as requested
-  const [city, setCity] = useState(DB_ZONES.find((z) => z.city === 'Indore')?.city || DB_ZONES[0].city)
+  const [bookingType, setBookingType] = useState('instant') // 'instant' | 'scheduled'
+  const [city, setCity] = useState('')
+  const { tradeGroups, allServices, zones, loading } = usePublicCatalog(city)
 
-  // Sync live categories from backend API if available
+  const [selectedCatId, setSelectedCatId] = useState('')
+  const [selectedServiceId, setSelectedServiceId] = useState('')
+  const [selectedSlotMinutes, setSelectedSlotMinutes] = useState(null)
+
+  // Keep selected category synced to real active categories
   useEffect(() => {
-    fetchLabourCategoriesGrouped(null, null, city)
-      .then((res) => {
-        const groups = res.data?.groups || []
-        if (groups && groups.length > 0) {
-          const mapped = groups.slice(0, 8).map((g) => {
-            const fallback = REAL_CATEGORIES.find((rc) => rc.slug === g.slug || rc.name === g.name)
-            return {
-              id: g._id,
-              name: g.name,
-              slug: g.slug,
-              hourly: fallback?.hourly || 200,
-              halfDay: fallback?.halfDay || 600,
-              fullDay: fallback?.fullDay || 1100,
-            }
-          })
-          if (mapped.length > 0) {
-            setCategoriesList(mapped)
-          }
-        }
-      })
-      .catch(() => {})
-  }, [city])
+    if (tradeGroups.length === 0) {
+      setSelectedCatId('')
+      return
+    }
+    const stillValid = tradeGroups.some((g) => String(g._id) === String(selectedCatId))
+    if (!stillValid) {
+      setSelectedCatId(String(tradeGroups[0]._id))
+    }
+  }, [tradeGroups, selectedCatId])
 
-  const categoryObj = categoriesList.find((c) => c.id === selectedCatId) || categoriesList[0]
-  const shiftObj = SHIFTS.find((s) => s.id === selectedShift) || SHIFTS[0]
-  const estimatedPrice = categoryObj[shiftObj.key] || categoryObj.hourly
+  const servicesInSelectedCat = useMemo(() => {
+    if (!selectedCatId) return allServices
+    return allServices.filter((s) => s.categoryId === String(selectedCatId))
+  }, [allServices, selectedCatId])
+
+  // Keep selected service synced to real services in selected category
+  useEffect(() => {
+    if (servicesInSelectedCat.length === 0) {
+      setSelectedServiceId('')
+      return
+    }
+    const stillValid = servicesInSelectedCat.some((s) => s._id === String(selectedServiceId))
+    if (!stillValid) {
+      setSelectedServiceId(servicesInSelectedCat[0]._id)
+    }
+  }, [servicesInSelectedCat, selectedServiceId])
+
+  const selectedGroup = useMemo(
+    () => tradeGroups.find((g) => String(g._id) === String(selectedCatId)) || tradeGroups[0] || null,
+    [tradeGroups, selectedCatId],
+  )
+
+  const selectedService = useMemo(
+    () => servicesInSelectedCat.find((s) => s._id === String(selectedServiceId)) || servicesInSelectedCat[0] || null,
+    [servicesInSelectedCat, selectedServiceId],
+  )
+
+  const availableSlots = useMemo(() => selectedService?.slots || [], [selectedService])
+
+  // Keep selected duration slot synced
+  useEffect(() => {
+    if (availableSlots.length === 0) {
+      setSelectedSlotMinutes(null)
+      return
+    }
+    const stillValid = availableSlots.some((s) => s.minutes === selectedSlotMinutes)
+    if (!stillValid) {
+      setSelectedSlotMinutes(availableSlots[0].minutes)
+    }
+  }, [availableSlots, selectedSlotMinutes])
+
+  const activeSlot = useMemo(
+    () => availableSlots.find((s) => s.minutes === selectedSlotMinutes) || availableSlots[0] || null,
+    [availableSlots, selectedSlotMinutes],
+  )
 
   function handleQuickBook(e) {
     e.preventDefault()
+    if (!selectedService) {
+      navigate('/app/search')
+      return
+    }
 
     const draft = {
       ...createEmptyDraft(),
-      entryPoint: 'category',
-      groupId: categoryObj.id,
-      groupName: categoryObj.name,
-      categoryName: categoryObj.name,
-      serviceName: `${categoryObj.name} Service`,
-      address: city,
-      durationMinutes: shiftObj.minutes,
-      selectedSlotLabel: shiftObj.label,
-      slotPrice: estimatedPrice,
-      durationKind: shiftObj.minutes >= 480 ? 'full_day' : 'few_hours',
-      notes: roleMode === 'contractor' ? 'Contractor commercial workforce booking' : '',
+      ...buildWebsiteBookingDraft({
+        service: selectedService,
+        slot: activeSlot,
+        bookingType: roleMode === 'contractor' ? 'scheduled' : bookingType,
+        address: city,
+        roleMode,
+      }),
     }
     writeBookingDraft(draft)
 
     if (onBook) {
       onBook(draft)
     } else {
-      navigate(`/app/booking/flow?step=details&groupId=${categoryObj.id}`)
+      navigate(
+        `/app/booking/flow?step=details&categoryId=${encodeURIComponent(selectedService.subcategoryId)}&groupId=${encodeURIComponent(selectedService.categoryId)}`,
+      )
     }
   }
 
@@ -184,128 +155,274 @@ export function QuickBookingWidget({ onBook }) {
           </span>
           <div>
             <h3 className="text-sm font-extrabold text-slate-900 sm:text-base">
-              {roleMode === 'contractor' ? 'Contractor Workforce Booking' : 'Instant Service Booking'}
+              {roleMode === 'contractor' ? 'Contractor Workforce Booking' : 'Book Real App Services'}
             </h3>
-            <p className="text-[11px] text-slate-500">Verified professionals • Zero advance fee</p>
+            <p className="text-[11px] text-slate-500">Live catalogue synced with KaamExpert app</p>
           </div>
         </div>
         <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-1 text-[11px] font-bold text-emerald-700 ring-1 ring-emerald-200/80">
           <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
-          Active Workers Ready
+          Live Rates
         </span>
       </div>
 
-      <form onSubmit={handleQuickBook} className="mt-4 space-y-4">
-        {/* Step 1: Real Category Selection */}
-        <div>
-          <label className="mb-1.5 flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-slate-500">
-            <span>1. Select Service Category</span>
-            <span className="text-[10px] text-brand lowercase">({categoriesList.length} categories available)</span>
-          </label>
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-            {categoriesList.map((cat) => {
-              const active = cat.id === selectedCatId
-              return (
-                <button
-                  type="button"
-                  key={cat.id}
-                  onClick={() => setSelectedCatId(cat.id)}
-                  className={`flex flex-col items-start rounded-xl border p-2 text-left transition-all ${
-                    active
-                      ? 'border-brand bg-brand/5 ring-2 ring-brand/20 shadow-xs'
-                      : 'border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50'
-                  }`}
-                >
-                  <span className={`text-xs font-bold leading-tight ${active ? 'text-brand' : 'text-slate-800'}`}>
-                    {cat.name}
-                  </span>
-                  <span className="mt-1 font-mono text-[10px] font-bold text-emerald-700">
-                    from ₹{cat.hourly}/hr
-                  </span>
-                </button>
-              )
-            })}
-          </div>
+      {loading && tradeGroups.length === 0 ? (
+        <div className="flex flex-col items-center justify-center gap-2 py-16 text-xs font-semibold text-slate-500">
+          <Loader2 className="h-6 w-6 animate-spin text-brand" />
+          <span>Loading live categories &amp; services…</span>
         </div>
-
-        {/* Step 2: Shift Duration (Defaulted to 1 Hr) */}
-        <div>
-          <label className="mb-1.5 flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-slate-500">
-            <span>2. Select Time Required</span>
-            <span className="flex items-center gap-1 text-[10px] text-slate-500">
-              <Clock className="h-3 w-3" /> Same day arrival
-            </span>
-          </label>
-          <div className="grid grid-cols-3 gap-2">
-            {SHIFTS.map((shift) => {
-              const active = shift.id === selectedShift
-              return (
-                <button
-                  type="button"
-                  key={shift.id}
-                  onClick={() => setSelectedShift(shift.id)}
-                  className={`relative flex flex-col items-center justify-center rounded-xl border py-2 px-1 text-center transition-all ${
-                    active
-                      ? 'border-brand bg-brand text-white shadow-md shadow-brand/25 ring-2 ring-brand/20'
-                      : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300 hover:bg-slate-50'
-                  }`}
-                >
-                  <span className="text-xs font-bold">{shift.label}</span>
-                  <span
-                    className={`mt-0.5 rounded-full px-1.5 py-0.2 text-[9px] font-bold ${
-                      active ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-600'
+      ) : tradeGroups.length === 0 ? (
+        <div className="py-12 text-center">
+          <Wrench className="mx-auto h-8 w-8 text-slate-300" />
+          <p className="mt-2 text-sm font-bold text-slate-700">No active services available yet</p>
+          <p className="mt-1 text-xs text-slate-500">
+            {city ? `No services active in ${city}. Try selecting All Cities.` : 'Check back soon.'}
+          </p>
+          {city ? (
+            <button
+              type="button"
+              onClick={() => setCity('')}
+              className="mt-3 rounded-xl bg-brand px-4 py-2 text-xs font-bold text-white"
+            >
+              Show All Cities
+            </button>
+          ) : null}
+        </div>
+      ) : (
+        <form onSubmit={handleQuickBook} className="mt-4 space-y-4">
+          {/* Step 1: Real Category Selection (with Photos) */}
+          <div>
+            <label className="mb-1.5 flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-slate-500">
+              <span>1. Service Category</span>
+              <span className="text-[10px] text-brand lowercase">
+                ({tradeGroups.length} {tradeGroups.length === 1 ? 'category' : 'categories'} in app)
+              </span>
+            </label>
+            <div
+              className={`grid gap-2 ${
+                tradeGroups.length === 1
+                  ? 'grid-cols-1'
+                  : tradeGroups.length === 2
+                    ? 'grid-cols-2'
+                    : 'grid-cols-2 sm:grid-cols-3'
+              }`}
+            >
+              {tradeGroups.map((cat) => {
+                const active = String(cat._id) === String(selectedGroup?._id)
+                const catSvcCount = (cat.categories || []).reduce(
+                  (acc, sub) => acc + (sub.services?.length || 0),
+                  0,
+                )
+                return (
+                  <button
+                    type="button"
+                    key={cat._id}
+                    onClick={() => setSelectedCatId(String(cat._id))}
+                    className={`flex items-center gap-2.5 rounded-xl border p-2 text-left transition-all ${
+                      active
+                        ? 'border-brand bg-brand/5 ring-2 ring-brand/20 shadow-xs'
+                        : 'border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50'
                     }`}
                   >
-                    {shift.badge}
-                  </span>
-                </button>
-              )
-            })}
-          </div>
-        </div>
-
-        {/* Step 3: City and Upfront Price */}
-        <div className="grid gap-3 sm:grid-cols-2">
-          <div>
-            <label className="mb-1.5 flex items-center gap-1 text-[11px] font-bold uppercase tracking-wider text-slate-500">
-              <MapPin className="h-3 w-3 text-slate-400" /> City / Service Zone
-            </label>
-            <select
-              value={city}
-              onChange={(e) => setCity(e.target.value)}
-              className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-semibold text-slate-800 outline-none transition focus:border-brand focus:ring-2 focus:ring-brand/20 cursor-pointer"
-            >
-              {DB_ZONES.map((z) => (
-                <option key={z.id} value={z.city}>
-                  {z.city} ({z.name})
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div className="flex flex-col justify-between rounded-xl border border-emerald-100 bg-emerald-50/70 p-2.5">
-            <span className="text-[10px] font-bold uppercase tracking-wide text-emerald-800">
-              Upfront Standard Price
-            </span>
-            <div className="flex items-baseline gap-1.5">
-              <span className="text-2xl font-black text-emerald-700">₹{estimatedPrice}</span>
-              <span className="text-[11px] font-semibold text-emerald-800/80">
-                / {shiftObj.id === '8hr' ? '8 hrs day' : shiftObj.id === '4hr' ? '4 hrs' : '1 hr'}
-              </span>
+                    <img
+                      src={getGroupImageUrl(cat)}
+                      alt={cat.name}
+                      className="h-10 w-10 shrink-0 rounded-lg object-cover border border-slate-100"
+                    />
+                    <div className="min-w-0 flex-1">
+                      <span
+                        className={`block truncate text-xs font-bold leading-tight ${
+                          active ? 'text-brand' : 'text-slate-800'
+                        }`}
+                      >
+                        {cat.name}
+                      </span>
+                      <span className="mt-0.5 block text-[10px] font-semibold text-slate-500">
+                        {catSvcCount} {catSvcCount === 1 ? 'service' : 'services'}
+                      </span>
+                    </div>
+                  </button>
+                )
+              })}
             </div>
-            <span className="text-[10px] text-emerald-700/80">Pay After Work • Zero Advance Fee</span>
           </div>
-        </div>
 
-        {/* Action Button */}
-        <button
-          type="submit"
-          className="group flex w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-brand-bright to-brand py-3.5 px-6 text-sm font-bold text-white shadow-lg shadow-brand/25 transition-all hover:brightness-105 active:scale-[0.99]"
-        >
-          <span>Book {categoryObj.name} Now</span>
-          <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-1" />
-        </button>
-      </form>
+          {/* Step 2: Related Service Selection (with Photo & Rate) */}
+          {servicesInSelectedCat.length > 0 ? (
+            <div>
+              <label className="mb-1.5 flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                <span>2. Select Service</span>
+                <span className="text-[10px] text-slate-400">
+                  {selectedService?.subcategoryName}
+                </span>
+              </label>
+              <div className="max-h-44 space-y-1.5 overflow-y-auto pr-0.5">
+                {servicesInSelectedCat.map((svc) => {
+                  const active = svc._id === selectedService?._id
+                  const firstSlot = svc.slots?.[0]
+                  const displayRate = firstSlot
+                    ? `₹${firstSlot.finalPrice} / ${firstSlot.label}`
+                    : `₹${svc.hourlyPrice}/hr`
+                  return (
+                    <button
+                      type="button"
+                      key={svc._id}
+                      onClick={() => setSelectedServiceId(svc._id)}
+                      className={`flex w-full items-center gap-3 rounded-xl border p-2 text-left transition-all ${
+                        active
+                          ? 'border-brand bg-brand/5 ring-1 ring-brand/25'
+                          : 'border-slate-200 bg-white hover:border-slate-300'
+                      }`}
+                    >
+                      <img
+                        src={svc.coverImage}
+                        alt={svc.name}
+                        className="h-11 w-11 shrink-0 rounded-lg object-cover border border-slate-100"
+                      />
+                      <div className="min-w-0 flex-1">
+                        <p className={`truncate text-xs font-bold ${active ? 'text-brand' : 'text-slate-900'}`}>
+                          {svc.name}
+                        </p>
+                        <p className="truncate text-[10px] text-slate-500">{svc.subcategoryName}</p>
+                      </div>
+                      <span className="shrink-0 font-mono text-[11px] font-bold text-emerald-700">
+                        {displayRate}
+                      </span>
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
+          ) : null}
+
+          {/* Step 3: Duration Slots from Real Service */}
+          {availableSlots.length > 0 ? (
+            <div>
+              <label className="mb-1.5 flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                <span>3. Select Duration</span>
+                <span className="flex items-center gap-1 text-[10px] text-slate-500">
+                  <Clock className="h-3 w-3" /> Transparent slot pricing
+                </span>
+              </label>
+              <div className={`grid gap-1.5 ${availableSlots.length <= 3 ? 'grid-cols-3' : 'grid-cols-2 sm:grid-cols-4'}`}>
+                {availableSlots.slice(0, 4).map((slot) => {
+                  const active = activeSlot?.minutes === slot.minutes
+                  return (
+                    <button
+                      type="button"
+                      key={slot.minutes}
+                      onClick={() => setSelectedSlotMinutes(slot.minutes)}
+                      className={`relative flex flex-col items-center justify-center rounded-xl border py-2 px-1.5 text-center transition-all ${
+                        active
+                          ? 'border-brand bg-brand text-white shadow-md shadow-brand/25 ring-2 ring-brand/20'
+                          : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300 hover:bg-slate-50'
+                      }`}
+                    >
+                      <span className="text-[11px] font-bold leading-tight">{slot.label}</span>
+                      <span
+                        className={`mt-0.5 font-mono text-[10px] font-bold ${
+                          active ? 'text-white/95' : 'text-emerald-700'
+                        }`}
+                      >
+                        ₹{slot.finalPrice}
+                      </span>
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
+          ) : null}
+
+          {/* Step 4: Zone + Booking Mode + Price */}
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="space-y-2">
+              {zones.length > 0 ? (
+                <div>
+                  <label className="mb-1 flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                    <MapPin className="h-3 w-3 text-slate-400" /> City / Zone
+                  </label>
+                  <select
+                    value={city}
+                    onChange={(e) => setCity(e.target.value)}
+                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-800 outline-none transition focus:border-brand focus:ring-2 focus:ring-brand/20 cursor-pointer"
+                  >
+                    <option value="">All Service Areas</option>
+                    {zones.map((z) => (
+                      <option key={z._id} value={z.city}>
+                        {z.city} {z.name && z.name !== z.city ? `(${z.name})` : ''}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              ) : null}
+
+              {roleMode === 'customer' ? (
+                <div className="grid grid-cols-2 gap-1.5 rounded-xl border border-slate-200 bg-slate-50 p-1">
+                  <button
+                    type="button"
+                    onClick={() => setBookingType('instant')}
+                    className={`flex items-center justify-center gap-1 rounded-lg py-1.5 text-[11px] font-bold transition ${
+                      bookingType === 'instant'
+                        ? 'bg-white text-brand shadow-xs'
+                        : 'text-slate-600'
+                    }`}
+                  >
+                    <Zap className="h-3 w-3" /> Instant
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setBookingType('scheduled')}
+                    className={`flex items-center justify-center gap-1 rounded-lg py-1.5 text-[11px] font-bold transition ${
+                      bookingType === 'scheduled'
+                        ? 'bg-white text-brand shadow-xs'
+                        : 'text-slate-600'
+                    }`}
+                  >
+                    <CalendarClock className="h-3 w-3" /> Schedule
+                  </button>
+                </div>
+              ) : null}
+            </div>
+
+            <div className="flex flex-col justify-between rounded-xl border border-emerald-100 bg-emerald-50/70 p-2.5">
+              <div className="flex items-center justify-between gap-1">
+                <span className="text-[10px] font-bold uppercase tracking-wide text-emerald-800">
+                  Selected Rate
+                </span>
+                {activeSlot?.discountBadge ? (
+                  <span className="rounded-full bg-emerald-600 px-1.5 py-0.5 text-[9px] font-extrabold text-white">
+                    {activeSlot.discountBadge}
+                  </span>
+                ) : null}
+              </div>
+              <div className="flex items-baseline gap-1.5">
+                <span className="text-2xl font-black text-emerald-700">
+                  ₹{activeSlot ? activeSlot.finalPrice : selectedService?.hourlyPrice || 0}
+                </span>
+                {activeSlot?.hasDiscount ? (
+                  <span className="text-xs font-semibold text-slate-400 line-through">
+                    ₹{activeSlot.price}
+                  </span>
+                ) : null}
+                <span className="text-[11px] font-semibold text-emerald-800/80">
+                  / {activeSlot ? activeSlot.label : '1 hr'}
+                </span>
+              </div>
+              <span className="text-[10px] text-emerald-700/80">Pay After Work • Zero Advance Fee</span>
+            </div>
+          </div>
+
+          {/* Action Button */}
+          <button
+            type="submit"
+            disabled={!selectedService}
+            className="group flex w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-brand-bright to-brand py-3.5 px-6 text-sm font-bold text-white shadow-lg shadow-brand/25 transition-all hover:brightness-105 active:scale-[0.99] disabled:opacity-50"
+          >
+            <span>Book {selectedService ? selectedService.name : 'Service'} Now</span>
+            <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-1" />
+          </button>
+        </form>
+      )}
 
       {/* Trust Micro-Badges */}
       <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3 text-[11px] text-slate-500">
@@ -316,7 +433,7 @@ export function QuickBookingWidget({ onBook }) {
           <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" /> Free Replacement
         </span>
         <span className="flex items-center gap-1">
-          <Sparkles className="h-3.5 w-3.5 text-amber-500" /> 45 Min Fast Arrival
+          <Sparkles className="h-3.5 w-3.5 text-amber-500" /> Verified Partners
         </span>
       </div>
     </motion.div>

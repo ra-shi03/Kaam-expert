@@ -215,7 +215,7 @@ export function Hero() {
               aria-hidden
               className="lp-drift pointer-events-none absolute -inset-6 -z-10 rounded-[2.5rem] bg-brand/10 blur-3xl"
             />
-            <QuickBookingWidget onBook={() => navigate('/app/booking/flow?step=details')} />
+            <QuickBookingWidget />
           </div>
         </Container>
       </section>

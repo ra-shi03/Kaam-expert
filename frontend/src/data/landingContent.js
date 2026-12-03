@@ -74,8 +74,8 @@ export const comparisonRows = [
 export const howItWorksUsers = [
   {
     step: 1,
-    title: 'Select labour type',
-    description: 'Pick mason, electrician, helper, or any trade your site needs today.',
+    title: 'Select service & category',
+    description: 'Pick an active category, service, and shift duration directly from our live catalogue.',
     icon: 'layers',
   },
   {
@@ -256,10 +256,10 @@ export const features = [
 export const userTypes = [
   {
     role: 'customer',
-    title: 'For Customers (Homeowners & Residents)',
+    title: 'For Customers (Homeowners & Businesses)',
     badge: 'Individual Bookings',
     description:
-      'Book verified electricians, plumbers, carpenters, masons, painters, and appliance experts for quick fixes or home renovations without dealing with unverified middlemen.',
+      'Book verified professionals across all active customer app categories for quick fixes, shifts, or full-day support without dealing with unverified middlemen.',
     perks: ['Transparent slot & day rates', 'Zero advance fee guarantee', 'Aadhaar verified workers', 'Free replacement if unsatisfied'],
     icon: 'home',
   },
@@ -268,7 +268,7 @@ export const userTypes = [
     title: 'For Contractors (Builders & Site Managers)',
     badge: 'Workforce & Projects',
     description:
-      'Scale your site operations with on-demand construction gangs, bar benders, shuttering experts, helpers, and machine operators with full attendance tracking and GST invoices.',
+      'Scale your operations with on-demand verified teams, multi-day scheduling, full attendance tracking, and GST-compliant digital invoices.',
     perks: ['Multi-day shift scheduling', 'Bulk workforce matching', 'Digital milestone attendance', 'GST-compliant digital invoices'],
     icon: 'hard-hat',
   },

@@ -1,9 +1,41 @@
-import { stats } from '../../data/landingContent'
+import { useMemo } from 'react'
+import { usePublicCatalog } from '../../hooks/usePublicCatalog.js'
 import { AnimatedCounter } from '../ui/AnimatedCounter'
 import { Container } from '../ui/Container'
 import { Reveal } from '../ui/Reveal'
 
 export function StatsSection() {
+  const { tradeGroups, allServices, zones, loading } = usePublicCatalog()
+
+  const liveStats = useMemo(() => {
+    const catCount = tradeGroups.length
+    const svcCount = allServices.length
+    const zoneCount = zones.length
+
+    return [
+      {
+        label: catCount === 1 ? 'Active App Category' : 'Active App Categories',
+        value: loading && catCount === 0 ? 1 : catCount,
+        suffix: '',
+      },
+      {
+        label: svcCount === 1 ? 'Live Bookable Service' : 'Live Bookable Services',
+        value: loading && svcCount === 0 ? 1 : svcCount,
+        suffix: '',
+      },
+      {
+        label: zoneCount === 1 ? 'Active Service Zone' : 'Active Service Zones',
+        value: loading && zoneCount === 0 ? 1 : zoneCount,
+        suffix: zoneCount > 0 ? (zoneCount === 1 ? ' Zone' : ' Zones') : '',
+      },
+      {
+        label: 'Aadhaar Verified Partners',
+        value: 100,
+        suffix: '%',
+      },
+    ]
+  }, [tradeGroups.length, allServices.length, zones.length, loading])
+
   return (
     <section
       id="stats"
@@ -14,7 +46,7 @@ export function StatsSection() {
       <div className="lp-drift pointer-events-none absolute -left-24 top-1/2 h-64 w-64 -translate-y-1/2 rounded-full bg-brand/20 blur-3xl" aria-hidden />
       <Container className="relative">
         <div className="grid grid-cols-2 gap-3 sm:gap-6 lg:grid-cols-4">
-          {stats.map((s, i) => (
+          {liveStats.map((s, i) => (
             <Reveal key={s.label} delay={i * 0.08} scale={0.96} className="h-full">
               <div className="group h-full rounded-2xl border border-white/5 bg-white/[0.02] p-4 text-center transition-all duration-300 hover:-translate-y-1 hover:border-brand-bright/25 hover:bg-white/[0.05] hover:shadow-[0_0_40px_-12px_rgba(96,165,250,0.35)] sm:p-6 lg:text-left">
                 <div className="text-2xl font-black tracking-tight tabular-nums text-transparent min-[400px]:text-3xl sm:text-4xl lg:text-5xl bg-gradient-to-r from-brand-bright via-white to-brand-bright bg-clip-text">

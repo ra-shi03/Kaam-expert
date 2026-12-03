@@ -10,7 +10,7 @@ import { writeBootRole } from '../../lib/bootPersona.js'
 
 const links = [
   { href: '#services-pricing', label: 'Services & Rates' },
-  { href: '#tools', label: 'Trade Tools' },
+  { href: '#tools', label: 'Service Explorer' },
   { href: '#how-it-works', label: 'How It Works' },
   { href: '#roles', label: 'Roles' },
   { href: '#testimonials', label: 'Reviews' },
@@ -25,7 +25,7 @@ export function Navbar() {
   const { scrollYProgress } = useScroll()
   const progress = useSpring(scrollYProgress, { stiffness: 140, damping: 30, mass: 0.3 })
   const navigate = useNavigate()
-  const { user, logout } = useAuth()
+  const { user, realUser, logout } = useAuth()
 
   const handleHireLabour = (e) => {
     if (e?.preventDefault) e.preventDefault()
@@ -169,10 +169,10 @@ export function Navbar() {
         {/* Right Action Buttons (Desktop) */}
         <div className="hidden items-center gap-2 xl:gap-2.5 lg:flex shrink-0">
           <Link
-            to="/auth"
+            to={realUser ? '/app' : '/users/auth'}
             className="rounded-xl px-3 py-2 text-xs font-bold text-slate-700 whitespace-nowrap transition-colors duration-200 hover:text-slate-900 hover:bg-slate-100 xl:text-sm"
           >
-            Sign in
+            {realUser ? 'Open App' : 'Sign in'}
           </Link>
           <button
             type="button"
@@ -269,11 +269,11 @@ export function Navbar() {
                   Register as Labour Partner
                 </button>
                 <Link
-                  to="/auth"
+                  to={realUser ? '/app' : '/users/auth'}
                   onClick={() => setOpen(false)}
                   className="flex min-h-11 items-center justify-center text-sm font-bold text-brand"
                 >
-                  Sign in to Account
+                  {realUser ? 'Open App' : 'Sign in to Account'}
                 </Link>
               </div>
             </Container>
