@@ -270,14 +270,14 @@ export const submitLabourKycDocuments = asyncHandler(async (req, res) => {
   if (isVideoOnlyResubmit) {
     if (hasAadhaarInput && !isValidAadhaarLength(normalizedAadhaar)) {
       return sendError(res, {
-        message: 'Enter a valid 12-digit Aadhaar number',
+        message: 'Enter a valid 12-digit Aadhaar number (cannot start with 0 or 1)',
         statusCode: HTTP_STATUS.BAD_REQUEST,
         code: 'INVALID_AADHAAR',
       })
     }
     if (hasPanInput && !isValidPan(normalizedPan)) {
       return sendError(res, {
-        message: 'Enter a valid PAN number',
+        message: 'Enter a valid PAN number (e.g. ABCDE1234F)',
         statusCode: HTTP_STATUS.BAD_REQUEST,
         code: 'INVALID_PAN',
       })
@@ -285,14 +285,14 @@ export const submitLabourKycDocuments = asyncHandler(async (req, res) => {
   } else {
     if (!isValidAadhaarLength(normalizedAadhaar)) {
       return sendError(res, {
-        message: 'Enter a valid 12-digit Aadhaar number',
+        message: 'Enter a valid 12-digit Aadhaar number (cannot start with 0 or 1)',
         statusCode: HTTP_STATUS.BAD_REQUEST,
         code: 'INVALID_AADHAAR',
       })
     }
     if (!isValidPan(normalizedPan)) {
       return sendError(res, {
-        message: 'Enter a valid PAN number',
+        message: 'Enter a valid PAN number (e.g. ABCDE1234F)',
         statusCode: HTTP_STATUS.BAD_REQUEST,
         code: 'INVALID_PAN',
       })

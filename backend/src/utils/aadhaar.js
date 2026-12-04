@@ -7,8 +7,10 @@ export function normalizeAadhaar(input) {
     .slice(0, 12)
 }
 
+const AADHAAR_FORMAT_REGEX = /^[2-9]\d{11}$/
+
 export function isValidAadhaarLength(normalized) {
-  return /^\d{12}$/.test(normalized)
+  return AADHAAR_FORMAT_REGEX.test(normalized) && !/^(\d)\1{11}$/.test(normalized)
 }
 
 export function fingerprintAadhaar(normalized12) {

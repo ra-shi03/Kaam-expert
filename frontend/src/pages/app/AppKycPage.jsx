@@ -36,15 +36,36 @@ import { LabourKycHero } from '../../components/labour/kyc/LabourKycHero.jsx'
 import { LabourKycWorkflowTimeline } from '../../components/labour/kyc/LabourKycWorkflowTimeline.jsx'
 import { LabourKycVideoRecorder } from '../../components/labour/kyc/LabourKycVideoRecorder.jsx'
 
+const AADHAAR_REGEX = /^[2-9]\d{11}$/
+const PAN_REGEX = /^[A-Z]{5}\d{4}[A-Z]$/
+
 function digitsOnly(s) {
   return String(s || '').replace(/\D/g, '').slice(0, 12)
 }
 
+function formatAadhaarDisplay(s) {
+  const d = digitsOnly(s)
+  return d.replace(/(\d{4})(?=\d)/g, '$1 ')
+}
+
+function isValidAadhaar(s) {
+  const d = digitsOnly(s)
+  return AADHAAR_REGEX.test(d) && !/^(\d)\1{11}$/.test(d)
+}
+
 function normalizePan(s) {
-  return String(s || '')
-    .toUpperCase()
-    .replace(/[^A-Z0-9]/g, '')
-    .slice(0, 10)
+  const raw = String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '')
+  let out = ''
+  for (const ch of raw) {
+    const idx = out.length
+    if (idx >= 10) break
+    if (idx < 5 || idx === 9) {
+      if (/[A-Z]/.test(ch)) out += ch
+    } else if (/[0-9]/.test(ch)) {
+      out += ch
+    }
+  }
+  return out
 }
 
 const BENEFIT_ICONS = [HardHat, ShieldCheck, IndianRupee]
@@ -88,16 +109,20 @@ export function AppKycPage() {
   const ui = getKycUiState(profile)
   const isResubmit = ui.phase === 'failed' && hasKycDetailsOnFile(profile)
 
-  const aadhaarDigits = digitsOnly(aadhaar).length
+  const cleanAadhaar = digitsOnly(aadhaar)
+  const aadhaarDigits = cleanAadhaar.length
+  const aadhaarValid = isValidAadhaar(cleanAadhaar)
+  const aadhaarStartsInvalid = aadhaarDigits > 0 && /^[01]/.test(cleanAadhaar)
+  const aadhaarFormatError = aadhaarStartsInvalid || (aadhaarDigits === 12 && !aadhaarValid)
   const normalizedPan = normalizePan(pan)
-  const panValid = /^[A-Z]{5}\d{4}[A-Z]$/.test(normalizedPan)
+  const panValid = PAN_REGEX.test(normalizedPan)
   const hasRecordedVideo = Boolean(videoFile || videoPreviewUrl)
-  const detailsReady = isResubmit || (aadhaarDigits === 12 && panValid)
+  const detailsReady = isResubmit || (aadhaarValid && panValid)
   const canSubmit = detailsReady && hasRecordedVideo && !busy
   const workflowStep = kycWorkflowStepIndex({
     kycStatus: kyc,
     submittedAt,
-    aadhaarDigits,
+    aadhaarDigits: aadhaarValid ? 12 : Math.min(aadhaarDigits, 11),
     panValid,
     detailsOnFile: isResubmit,
   })
@@ -154,15 +179,15 @@ export function AppKycPage() {
     setBanner(null)
     const d = digitsOnly(aadhaar)
     if (!isResubmit) {
-      if (d.length !== 12) {
-        setBanner({ variant: 'error', message: 'Enter all 12 Aadhaar digits.' })
+      if (!isValidAadhaar(d)) {
+        setBanner({ variant: 'error', message: 'Enter a valid 12-digit Aadhaar number (XXXX XXXX XXXX, cannot start with 0 or 1).' })
         return
       }
       if (!panValid) {
-        setBanner({ variant: 'error', message: 'Enter a valid PAN number.' })
+        setBanner({ variant: 'error', message: 'Enter a valid PAN number (format: AAAAA1234A).' })
         return
       }
-    } else if ((d.length > 0 && d.length !== 12) || (normalizedPan.length > 0 && !panValid)) {
+    } else if ((d.length > 0 && !isValidAadhaar(d)) || (normalizedPan.length > 0 && !panValid)) {
       setBanner({ variant: 'error', message: 'Update Aadhaar and PAN only if you want to change them.' })
       return
     }
@@ -367,12 +392,28 @@ export function AppKycPage() {
                 id="aadhaar"
                 inputMode="numeric"
                 autoComplete="off"
+                maxLength={14}
                 placeholder="XXXX XXXX XXXX"
-                value={aadhaar}
+                value={formatAadhaarDisplay(aadhaar)}
                 onChange={(e) => setAadhaar(digitsOnly(e.target.value))}
-                className="w-full rounded-xl border border-slate-200 bg-white px-3 py-3 font-mono text-lg font-semibold tracking-[0.2em] text-slate-900 outline-none focus:ring-2 focus:ring-violet-400/40"
+                className={`w-full rounded-xl border bg-white px-3 py-3 font-mono text-lg font-semibold tracking-[0.14em] text-slate-900 outline-none focus:ring-2 ${
+                  aadhaarFormatError
+                    ? 'border-rose-300 focus:ring-rose-300/50'
+                    : aadhaarValid
+                      ? 'border-emerald-300 focus:ring-emerald-300/50'
+                      : 'border-slate-200 focus:ring-violet-400/40'
+                }`}
               />
-              <p className="mt-1 text-right text-xs font-bold text-slate-400">{aadhaarDigits}/12</p>
+              <div className="mt-1 flex items-center justify-between gap-2 text-[11px] font-semibold">
+                <span className={aadhaarFormatError ? 'text-rose-600' : aadhaarValid ? 'text-emerald-600' : 'text-slate-400'}>
+                  {aadhaarFormatError
+                    ? 'Cannot start with 0/1 or repeat digits'
+                    : aadhaarValid
+                      ? 'Valid Aadhaar format'
+                      : 'Format: XXXX XXXX XXXX'}
+                </span>
+                <span className={`font-bold ${aadhaarValid ? 'text-emerald-600' : 'text-slate-400'}`}>{aadhaarDigits}/12</span>
+              </div>
             </div>
             <div>
               <label className="mb-1.5 block text-[11px] font-bold uppercase tracking-wide text-slate-500" htmlFor="pan">
@@ -381,14 +422,24 @@ export function AppKycPage() {
               <input
                 id="pan"
                 autoComplete="off"
+                maxLength={10}
                 placeholder="ABCDE1234F"
                 value={pan}
                 onChange={(e) => setPan(normalizePan(e.target.value))}
-                className="w-full rounded-xl border border-slate-200 bg-white px-3 py-3 font-mono text-lg font-semibold uppercase tracking-[0.18em] text-slate-900 outline-none focus:ring-2 focus:ring-violet-400/40"
+                className={`w-full rounded-xl border bg-white px-3 py-3 font-mono text-lg font-semibold uppercase tracking-[0.16em] text-slate-900 outline-none focus:ring-2 ${
+                  panValid
+                    ? 'border-emerald-300 focus:ring-emerald-300/50'
+                    : 'border-slate-200 focus:ring-violet-400/40'
+                }`}
               />
-              <p className={`mt-1 text-right text-xs font-bold ${pan && !panValid ? 'text-rose-500' : 'text-slate-400'}`}>
-                {normalizedPan.length}/10
-              </p>
+              <div className="mt-1 flex items-center justify-between gap-2 text-[11px] font-semibold">
+                <span className={panValid ? 'text-emerald-600' : 'text-slate-400'}>
+                  {panValid ? 'Valid PAN format' : 'Format: AAAAA1234A'}
+                </span>
+                <span className={`font-bold ${panValid ? 'text-emerald-600' : 'text-slate-400'}`}>
+                  {normalizedPan.length}/10
+                </span>
+              </div>
             </div>
           </div>
           ) : null}

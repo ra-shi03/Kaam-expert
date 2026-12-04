@@ -5,6 +5,7 @@ import { bookingsApi } from '../../api/bookingsApi.js'
 import { ApiError } from '../../api/http.js'
 import { GlassPanel } from '../../components/ui/GlassPanel.jsx'
 import { BookingInvoiceModal } from '../../components/app/BookingInvoiceModal.jsx'
+import { getBookingTypeInfo } from '../../lib/invoicePdf.js'
 import { calculateCompletedBookingBill } from '../../lib/completedBillingHelper.js'
 
 export function AppBillingPage() {
@@ -126,7 +127,20 @@ export function AppBillingPage() {
                   </div>
 
                   <div className="flex items-center justify-between py-1 text-xs text-slate-500 mb-2 border-b border-slate-100">
-                    <span>Duration: <strong className="text-slate-800">{booking.selectedSlotLabel || `${booking.hours || 1} hrs`}</strong></span>
+                    <div className="flex items-center gap-2">
+                      <span>Duration: <strong className="text-slate-800">{booking.selectedSlotLabel || `${booking.hours || 1} hrs`}</strong></span>
+                      {getBookingTypeInfo(booking) ? (
+                        <span
+                          className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                            getBookingTypeInfo(booking).isScheduled
+                              ? 'bg-indigo-50 text-indigo-700'
+                              : 'bg-sky-50 text-sky-700'
+                          }`}
+                        >
+                          {getBookingTypeInfo(booking).label}
+                        </span>
+                      ) : null}
+                    </div>
                     {booking.extraSlotLabel && (
                       <span className="text-brand font-bold">+{booking.extraSlotLabel} extra</span>
                     )}

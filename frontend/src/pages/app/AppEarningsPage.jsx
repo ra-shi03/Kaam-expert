@@ -137,7 +137,7 @@ export function AppEarningsPage() {
       setTotalPaid(paid)
 
       // Server-side limit: earnings + bonuses − cash-job dues, with pending requests already held back
-      setMaxWithdrawable(Math.floor((summary.availablePaise || 0) / 100))
+      setMaxWithdrawable(Math.max(0, Math.round((summary.availablePaise || 0) / 100)))
 
       const walletRes = await walletsApi.getMyWallet().catch(() => null)
       setWallet(walletRes?.data || null)
@@ -568,7 +568,7 @@ export function AppEarningsPage() {
                   <div className="mt-1 h-6 w-12 animate-pulse rounded bg-white/10"></div>
                 ) : (
                   <p className="mt-1 font-mono text-base font-black tracking-tight text-blue-400">
-                    ₹{totalPaid.toLocaleString('en-IN')}
+                    {formatRupees(totalPaid)}
                   </p>
                 )}
               </div>
@@ -579,7 +579,7 @@ export function AppEarningsPage() {
                   <div className="mt-1 h-6 w-12 animate-pulse rounded bg-white/10"></div>
                 ) : (
                   <p className="mt-1 font-mono text-base font-black tracking-tight text-purple-300">
-                    ₹{Math.floor(rewardsPaise / 100).toLocaleString('en-IN')}
+                    {formatRupees(rewardsPaise / 100)}
                   </p>
                 )}
               </div>
@@ -590,7 +590,7 @@ export function AppEarningsPage() {
                   <div className="mt-1 h-6 w-12 animate-pulse rounded bg-white/10"></div>
                 ) : (
                   <p className="mt-1 font-mono text-base font-black tracking-tight text-amber-400">
-                    ₹{maxWithdrawable.toLocaleString('en-IN')}
+                    {formatRupees(maxWithdrawable)}
                   </p>
                 )}
               </div>
@@ -619,7 +619,7 @@ export function AppEarningsPage() {
                     <div className="mt-1 h-6 w-20 animate-pulse rounded bg-white/10"></div>
                   ) : (
                     <p className="mt-1 font-mono text-lg font-black tracking-tight text-white">
-                      ₹{Math.floor(totalEarnings / 100).toLocaleString('en-IN')}
+                      {formatRupees(totalEarnings / 100)}
                     </p>
                   )}
                 </div>
@@ -629,7 +629,7 @@ export function AppEarningsPage() {
                     <div className="mt-1 h-6 w-16 animate-pulse rounded bg-white/10"></div>
                   ) : (
                     <p className="mt-1 font-mono text-lg font-black tracking-tight text-emerald-400">
-                      ₹{totalPaid.toLocaleString('en-IN')}
+                      {formatRupees(totalPaid)}
                     </p>
                   )}
                 </div>
@@ -691,8 +691,8 @@ export function AppEarningsPage() {
               <div>
                 <p className="font-bold">
                   {liveNotice.status === 'APPROVED'
-                    ? `Withdrawal of ₹${Number(liveNotice.amount || 0).toLocaleString('en-IN')} approved`
-                    : `Withdrawal of ₹${Number(liveNotice.amount || 0).toLocaleString('en-IN')} rejected — balance restored`}
+                    ? `Withdrawal of ${formatRupees(liveNotice.amount)} approved`
+                    : `Withdrawal of ${formatRupees(liveNotice.amount)} rejected — balance restored`}
                 </p>
                 {liveNotice.adminRemarks ? (
                   <p className="mt-0.5 text-xs opacity-90">Reason: {liveNotice.adminRemarks}</p>
@@ -884,7 +884,7 @@ export function AppEarningsPage() {
               <GlassPanel key={w._id} className="p-4 border-slate-200/80 shadow-sm space-y-3">
                 <div className="flex justify-between items-start">
                   <div>
-                    <p className="font-bold text-slate-900 text-lg">₹{(w.amount || 0).toLocaleString('en-IN')}</p>
+                    <p className="font-bold text-slate-900 text-lg">{formatRupees(w.amount)}</p>
                     <p className="text-xs text-slate-500 mt-1">{new Date(w.createdAt).toLocaleDateString()}</p>
                   </div>
                   <span className={`px-3 py-1 rounded-full text-xs font-bold ${

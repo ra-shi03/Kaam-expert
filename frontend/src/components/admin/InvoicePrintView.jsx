@@ -1,5 +1,5 @@
 import React from 'react'
-import { getInvoiceBreakdown } from '../../lib/invoicePdf.js'
+import { getBookingTypeInfo, getInvoiceBreakdown } from '../../lib/invoicePdf.js'
 import { useBranding } from '../../context/BrandingContext.jsx'
 
 export default function InvoicePrintView({ data }) {
@@ -35,6 +35,7 @@ export default function InvoicePrintView({ data }) {
     booking?.assignments?.length > 0
       ? booking.assignments.map((a) => a.labourId?.fullName).filter(Boolean).join(', ')
       : booking?.laborId?.fullName || ''
+  const bookingTypeInfo = getBookingTypeInfo(booking)
 
   const lines =
     Array.isArray(invoice?.lines) && invoice.lines.length > 0
@@ -102,8 +103,13 @@ export default function InvoicePrintView({ data }) {
             <p className="text-sm font-extrabold text-emerald-700">
               {booking?.paymentStatus || 'PAID'} · {booking?.paymentMethod || 'ONLINE'}
             </p>
-            {booking?.type || booking?.bookingType ? (
-              <p className="text-xs text-slate-600 mt-1">Booking Type: {booking.type || booking.bookingType}</p>
+            {bookingTypeInfo ? (
+              <p className="text-xs text-slate-600 mt-1">
+                Booking Type: <strong className="text-slate-900">{bookingTypeInfo.label}</strong>
+              </p>
+            ) : null}
+            {bookingTypeInfo?.scheduleText ? (
+              <p className="text-xs text-slate-600 mt-0.5">Scheduled For: {bookingTypeInfo.scheduleText}</p>
             ) : null}
             {booking?.selectedSlotLabel || booking?.hours ? (
               <p className="text-xs text-slate-600 mt-0.5">

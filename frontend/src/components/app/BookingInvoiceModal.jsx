@@ -1,10 +1,10 @@
 import { useEffect } from 'react'
 import { createPortal } from 'react-dom'
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
-import { CheckCircle2, Download, FileText, Printer, User, X } from 'lucide-react'
+import { CheckCircle2, Clock, Download, FileText, Printer, User, X, Zap } from 'lucide-react'
 import InvoicePrintView from '../admin/InvoicePrintView.jsx'
 import { useBranding } from '../../context/BrandingContext.jsx'
-import { downloadInvoicePdf, getInvoiceBreakdown } from '../../lib/invoicePdf.js'
+import { downloadInvoicePdf, getBookingTypeInfo, getInvoiceBreakdown } from '../../lib/invoicePdf.js'
 
 /**
  * Mobile-friendly invoice receipt modal shown in the customer app when tapping "View Invoice"
@@ -44,6 +44,8 @@ export function BookingInvoiceModal({ data, onClose }) {
     booking?.assignments?.length > 0
       ? booking.assignments.map((a) => a.labourId?.fullName).filter(Boolean).join(', ')
       : booking?.laborId?.fullName || ''
+
+  const bookingTypeInfo = getBookingTypeInfo(booking)
 
   const {
     originalAmount,
@@ -113,12 +115,31 @@ export function BookingInvoiceModal({ data, onClose }) {
             {/* Scrollable Body */}
             <div className="flex-1 overflow-y-auto p-5 space-y-4">
               {/* Meta Banner */}
-              <div className="flex items-center justify-between rounded-2xl border border-slate-100 bg-slate-50/80 px-4 py-3 text-xs">
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 rounded-2xl border border-slate-100 bg-slate-50/80 px-4 py-3 text-xs">
                 <div>
                   <p className="font-bold text-slate-400 uppercase text-[10px]">Issued Date</p>
                   <p className="mt-0.5 font-extrabold text-slate-800">{formattedDate}</p>
                 </div>
-                <div className="text-right">
+                {bookingTypeInfo ? (
+                  <div className="sm:text-center">
+                    <p className="font-bold text-slate-400 uppercase text-[10px]">Booking Type</p>
+                    <p
+                      className={`mt-0.5 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-extrabold ${
+                        bookingTypeInfo.isScheduled
+                          ? 'bg-indigo-100 text-indigo-800'
+                          : 'bg-sky-100 text-sky-800'
+                      }`}
+                    >
+                      {bookingTypeInfo.isScheduled ? (
+                        <Clock className="h-3 w-3" aria-hidden />
+                      ) : (
+                        <Zap className="h-3 w-3" aria-hidden />
+                      )}
+                      {bookingTypeInfo.label}
+                    </p>
+                  </div>
+                ) : null}
+                <div className={bookingTypeInfo ? 'col-span-2 sm:col-span-1 sm:text-right' : 'text-right'}>
                   <p className="font-bold text-slate-400 uppercase text-[10px]">Payment</p>
                   <p className="mt-0.5 inline-flex items-center gap-1 font-extrabold text-emerald-700">
                     <CheckCircle2 className="h-3.5 w-3.5" aria-hidden />
@@ -126,6 +147,14 @@ export function BookingInvoiceModal({ data, onClose }) {
                   </p>
                 </div>
               </div>
+              {bookingTypeInfo?.scheduleText ? (
+                <div className="flex items-center gap-2 rounded-xl border border-indigo-100 bg-indigo-50/60 px-3.5 py-2 text-xs text-indigo-900">
+                  <Clock className="h-3.5 w-3.5 shrink-0 text-indigo-600" aria-hidden />
+                  <span>
+                    Scheduled For: <strong>{bookingTypeInfo.scheduleText}</strong>
+                  </span>
+                </div>
+              ) : null}
 
               {/* Service & Worker Summary */}
               <div className="rounded-2xl border border-slate-200/80 p-4 space-y-2.5">

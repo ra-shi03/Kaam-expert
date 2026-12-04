@@ -291,14 +291,17 @@ export const generateBookingInvoiceAdmin = asyncHandler(async (req, res) => {
   
   let lines = []
   if (booking.contractorInfo?.services?.length > 0) {
-    lines = booking.contractorInfo.services.map(s => ({
-      description: `Service - ${s.serviceId?.name || 'Contractor Service'}`,
-      categoryId: booking.subcategoryId,
-      billableUnits: s.quantity || 1,
-      ratePerUnit: s.price || 0,
-      amount: (s.price || 0) * (s.quantity || 1),
-      gstAmount: 0,
-    }))
+    lines = booking.contractorInfo.services.map(s => {
+      const unitRate = Number(s.slotPrice) > 0 ? Number(s.slotPrice) : (s.price || 0)
+      return {
+        description: `Service - ${s.serviceId?.name || 'Contractor Service'}`,
+        categoryId: booking.subcategoryId,
+        billableUnits: s.quantity || 1,
+        ratePerUnit: unitRate,
+        amount: unitRate * (s.quantity || 1),
+        gstAmount: 0,
+      }
+    })
   } else {
     lines = [
       {

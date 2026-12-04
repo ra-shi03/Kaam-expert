@@ -25,7 +25,7 @@ export const DEFAULT_CASH_WALLET_SETTINGS = {
   maxRecharge: 10000,
 }
 
-const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100
+const roundRupee = (n) => Math.round(Number(n) || 0)
 
 export class WalletError extends Error {
   constructor(message, { statusCode = 400, code = 'WALLET_ERROR' } = {}) {
@@ -36,28 +36,28 @@ export class WalletError extends Error {
   }
 }
 
-/** Display-ready numbers. Safe on legacy wallets whose buckets were never netted against each other. */
+/** Display-ready numbers rounded to whole rupees. Safe on legacy wallets whose buckets were never netted against each other. */
 export function summarizeWallet(wallet) {
-  const earnings = round2(wallet?.selfBalance)
-  const recharge = round2(wallet?.rechargeBalance)
-  const dues = round2(wallet?.adminBalance)
-  const balance = round2(earnings + recharge - dues)
+  const earnings = roundRupee(wallet?.selfBalance)
+  const recharge = roundRupee(wallet?.rechargeBalance)
+  const dues = roundRupee(wallet?.adminBalance)
+  const balance = roundRupee(earnings + recharge - dues)
   return {
     balance,
     earningsBalance: earnings,
     rechargeBalance: recharge,
     dues,
     /** Only earnings can be withdrawn, and never more than the net balance (dues are recovered first) */
-    withdrawable: Math.max(0, Math.floor(Math.min(earnings, balance))),
-    outstandingDues: Math.max(0, round2(-balance)),
+    withdrawable: Math.max(0, Math.min(earnings, balance)),
+    outstandingDues: Math.max(0, -balance),
   }
 }
 
 /** Folds negative buckets into dues, then nets dues against recharge and earnings. Net balance is unchanged. */
 function normalize({ self, recharge, dues }) {
-  let s = round2(self)
-  let r = round2(recharge)
-  let d = Math.max(0, round2(dues))
+  let s = roundRupee(self)
+  let r = roundRupee(recharge)
+  let d = Math.max(0, roundRupee(dues))
   if (s < 0) { d += -s; s = 0 }
   if (r < 0) { d += -r; r = 0 }
   const fromRecharge = Math.min(r, d)
@@ -66,24 +66,24 @@ function normalize({ self, recharge, dues }) {
   const fromEarnings = Math.min(s, d)
   s -= fromEarnings
   d -= fromEarnings
-  return { self: round2(s), recharge: round2(r), dues: round2(d) }
+  return { self: roundRupee(s), recharge: roundRupee(r), dues: roundRupee(d) }
 }
 
 function planCredit(buckets, amount, bucket) {
   const n = normalize(buckets)
   const toDues = Math.min(n.dues, amount)
-  return { next: { ...n, dues: round2(n.dues - toDues), [bucket]: round2(n[bucket] + amount - toDues) } }
+  return { next: { ...n, dues: roundRupee(n.dues - toDues), [bucket]: roundRupee(n[bucket] + amount - toDues) } }
 }
 
 function planDebit(buckets, amount, order) {
   const next = normalize(buckets)
-  let remaining = round2(amount)
+  let remaining = roundRupee(amount)
   for (const bucket of order) {
     const take = Math.min(next[bucket], remaining)
-    next[bucket] = round2(next[bucket] - take)
-    remaining = round2(remaining - take)
+    next[bucket] = roundRupee(next[bucket] - take)
+    remaining = roundRupee(remaining - take)
   }
-  next.dues = round2(next.dues + remaining)
+  next.dues = roundRupee(next.dues + remaining)
   return { next, uncovered: remaining }
 }
 
@@ -115,7 +115,7 @@ async function mutateWallet({ userId, session, plan, ledger }) {
   await wallet.save({ session })
 
   const [transaction] = await WalletTransaction.create(
-    [{ walletId: wallet._id, balanceAfter: round2(next.self + next.recharge - next.dues), ...ledger }],
+    [{ walletId: wallet._id, balanceAfter: roundRupee(next.self + next.recharge - next.dues), ...ledger }],
     { session },
   )
 
@@ -137,8 +137,9 @@ async function mutateWallet({ userId, session, plan, ledger }) {
 }
 
 function assertAmount(amount) {
-  if (!(Number(amount) > 0)) throw new WalletError('Amount must be greater than zero', { code: 'INVALID_AMOUNT' })
-  return round2(amount)
+  const rounded = roundRupee(amount)
+  if (!(rounded > 0)) throw new WalletError('Amount must be greater than zero', { code: 'INVALID_AMOUNT' })
+  return rounded
 }
 
 /** Withdrawable credit (payout, bonus, referral, refund). Clears dues first. */
@@ -196,18 +197,44 @@ export async function getCashWalletSettings() {
   }
 }
 
+/** Online payout share for one assignment, rounded to whole rupees from the booking's net laborShare */
+export function computeOnlineAssignmentShare(booking, assignment) {
+  if (!booking) return 0
+  const services = booking.contractorInfo?.services || []
+  const bookingHours = booking.duration || booking.hours || 1
+  if (services.length > 0 && booking.laborShare > 0) {
+    const unitBase = (s) => (Number(s?.slotPrice) > 0 ? Number(s.slotPrice) : (Number(s?.price) || 0) * bookingHours)
+    const totalSub = services.reduce((acc, s) => acc + unitBase(s) * (Number(s?.quantity) || 1), 0)
+    const aSvcId = String(assignment?.serviceId?._id || assignment?.serviceId || '')
+    const matched = services.find((svc) => String(svc.serviceId?._id || svc.serviceId || '') === aSvcId)
+    if (matched && totalSub > 0) {
+      const shareRatio = booking.laborShare / totalSub
+      const basePortion = roundRupee(unitBase(matched) * shareRatio)
+      const extraHrs = Number(assignment?.extraHours) || 0
+      if (extraHrs > 0 && bookingHours > 0) {
+        const hourlyNet = (unitBase(matched) / bookingHours) * shareRatio
+        return Math.max(0, roundRupee(basePortion + hourlyNet * extraHrs))
+      }
+      return Math.max(0, basePortion)
+    }
+    return Math.max(0, roundRupee(booking.laborShare / Math.max(1, booking.assignments?.length || booking.quantity || 1)))
+  }
+  if (assignment?.labourShare > 0) return Math.max(0, roundRupee(assignment.labourShare))
+  return Math.max(0, roundRupee((booking.laborShare || 0) / Math.max(1, booking.assignments?.length || booking.quantity || 1)))
+}
+
 /** Platform's cut of a booking — what the labourer keeps aside from the cash they collect */
 export function cashCutForBooking(booking) {
-  return round2((booking.platformFee || 0) + (booking.taxes || 0) + (booking.commissionAmount || 0))
+  return roundRupee((booking.platformFee || 0) + (booking.taxes || 0) + (booking.commissionAmount || 0))
 }
 
 /** Expected fee for one labourer on a (possibly multi-worker) booking — used before assignments exist */
 export function perLabourCashCut(booking) {
   const workers = Math.max(1, booking.quantity || 1)
-  return Math.ceil((cashCutForBooking(booking) / workers) * 100) / 100
+  return Math.ceil(cashCutForBooking(booking) / workers)
 }
 
-/** Splits the booking's platform cut evenly across the labourers who worked it */
+/** Splits the booking's platform cut in whole rupees across the labourers who worked it */
 export function splitCashCut(booking) {
   const total = cashCutForBooking(booking)
   const ids = [
@@ -215,10 +242,10 @@ export function splitCashCut(booking) {
   ]
   if (!ids.length && booking.laborId) ids.push(String(booking.laborId))
   if (!ids.length || total <= 0) return []
-  const each = Math.floor((total / ids.length) * 100) / 100
+  const each = Math.floor(total / ids.length)
   return ids.map((labourId, i) => ({
     labourId,
-    amount: i === ids.length - 1 ? round2(total - each * (ids.length - 1)) : each,
+    amount: i === ids.length - 1 ? roundRupee(total - each * (ids.length - 1)) : each,
   }))
 }
 
@@ -227,9 +254,9 @@ export async function checkCashJobEligibility(userId, fee, settings) {
   const cfg = settings || (await getCashWalletSettings())
   const wallet = await Wallet.findOne({ userId }).lean()
   const { balance } = summarizeWallet(wallet)
-  const required = round2(fee + (cfg.minBalance || 0))
+  const required = roundRupee(fee + (cfg.minBalance || 0))
   const allowed = balance >= required
-  return { allowed, balance, required, fee: round2(fee), shortfall: allowed ? 0 : Math.ceil(required - balance) }
+  return { allowed, balance, required, fee: roundRupee(fee), shortfall: allowed ? 0 : Math.ceil(required - balance) }
 }
 
 /**
@@ -248,8 +275,8 @@ export async function settleCashBooking(bookingId) {
 
     const jobRef = String(booking._id).slice(-6).toUpperCase()
     const totalCut = cashCutForBooking(booking)
-    const walletUsed = Math.max(0, round2(booking.walletAmountUsed || 0))
-    const netPlatformDue = round2(totalCut - walletUsed)
+    const walletUsed = Math.max(0, roundRupee(booking.walletAmountUsed || 0))
+    const netPlatformDue = roundRupee(totalCut - walletUsed)
     const charges = []
 
     const shares = splitCashCut(booking)
@@ -258,8 +285,8 @@ export async function settleCashBooking(bookingId) {
       for (let i = 0; i < shares.length; i++) {
         const share = shares[i]
         const adjusted = i === shares.length - 1
-          ? round2(netPlatformDue - shares.slice(0, i).reduce((acc, s) => acc + round2(s.amount * ratio), 0))
-          : round2(share.amount * ratio)
+          ? roundRupee(netPlatformDue - shares.slice(0, i).reduce((acc, s) => acc + roundRupee(s.amount * ratio), 0))
+          : roundRupee(share.amount * ratio)
         if (adjusted <= 0) continue
         const feeLabel =
           (booking.platformFee || 0) > 0 && (booking.commissionAmount || 0) > 0
@@ -280,10 +307,10 @@ export async function settleCashBooking(bookingId) {
       }
     } else if (netPlatformDue < 0 && shares.length > 0) {
       // Wallet credit exceeded platform cut: credit the remaining difference to the worker(s)
-      const payoutAmount = round2(Math.abs(netPlatformDue))
-      const perWorker = Math.floor((payoutAmount / shares.length) * 100) / 100
+      const payoutAmount = roundRupee(Math.abs(netPlatformDue))
+      const perWorker = Math.floor(payoutAmount / shares.length)
       for (let i = 0; i < shares.length; i++) {
-        const amt = i === shares.length - 1 ? round2(payoutAmount - perWorker * (shares.length - 1)) : perWorker
+        const amt = i === shares.length - 1 ? roundRupee(payoutAmount - perWorker * (shares.length - 1)) : perWorker
         if (amt <= 0) continue
         await creditEarnings({
           userId: shares[i].labourId,

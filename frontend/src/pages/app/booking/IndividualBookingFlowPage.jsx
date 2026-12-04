@@ -1453,7 +1453,9 @@ export function IndividualBookingFlowPage() {
                             <div>
                               <p className="font-bold text-slate-900 text-sm">{item.name}</p>
                               <p className="text-xs text-slate-500">
-                                ₹{item.pricePerHour}/hr × {item.bookingHours} hr(s)
+                                {item.slotPrice > 0 && item.selectedSlotLabel
+                                  ? `₹${item.slotPrice.toLocaleString('en-IN')} · ${item.selectedSlotLabel} × ${item.completedQty}`
+                                  : `₹${item.pricePerHour}/hr × ${item.bookingHours} hr(s)`}
                                 {item.extraHours > 0 && <span className="text-brand font-semibold"> + {item.extraHours} extra hr(s)</span>}
                               </p>
                             </div>
@@ -1542,7 +1544,19 @@ export function IndividualBookingFlowPage() {
                   </p>
                 </div>
 
-                <div className="border-t border-slate-200 pt-3 mt-2">
+                <div className="border-t border-slate-200 pt-3 mt-2 space-y-1">
+                  {completedBill.completedDiscount > 0 ? (
+                    <>
+                      <div className="flex justify-between text-xs text-slate-600">
+                        <span>Original Amount</span>
+                        <span className="font-semibold text-slate-900">₹{completedBill.completedOriginalBasePrice.toLocaleString('en-IN')}</span>
+                      </div>
+                      <div className="flex justify-between text-xs font-bold text-emerald-700">
+                        <span>Offer {completedBill.discountLabel ? `(${completedBill.discountLabel})` : 'Discount'}</span>
+                        <span>-₹{completedBill.completedDiscount.toLocaleString('en-IN')}</span>
+                      </div>
+                    </>
+                  ) : null}
                   <div className="flex justify-between font-semibold text-black">
                     <span className="flex flex-col">
                       <span>{completedBill.isContractorBooking ? 'Completed Service Fee' : 'Service fee'}</span>
@@ -1624,7 +1638,19 @@ export function IndividualBookingFlowPage() {
                 </button>
               ))}
             </motion.div>
-            <div className="lc-booking-flow-card text-sm lc-booking-flow-body">
+            <div className="lc-booking-flow-card text-sm lc-booking-flow-body space-y-1">
+              {completedBill.completedDiscount > 0 ? (
+                <>
+                  <div className="flex justify-between text-xs text-slate-600">
+                    <span>Original Amount</span>
+                    <span className="font-semibold text-slate-900">{formatInr(completedBill.completedOriginalBasePrice)}</span>
+                  </div>
+                  <div className="flex justify-between text-xs font-bold text-emerald-700">
+                    <span>Offer {completedBill.discountLabel ? `(${completedBill.discountLabel})` : 'Discount'}</span>
+                    <span>-{formatInr(completedBill.completedDiscount)}</span>
+                  </div>
+                </>
+              ) : null}
               <div className="flex justify-between font-semibold">
                 <span className="flex flex-col">
                   <span>{completedBill.isContractorBooking ? 'Completed Subtotal' : 'Subtotal'}</span>
@@ -1677,7 +1703,14 @@ export function IndividualBookingFlowPage() {
               (draft.paymentMethod || activeBooking?.paymentMethod) === 'ONLINE' ? (
                 <BookingPrimaryButton type="button" onClick={handlePayNow} disabled={isPaying}>
                   <IndianRupee className="h-4 w-4" aria-hidden />
-                  {isPaying ? 'Processing...' : 'Proceed to pay'}
+                  {isPaying
+                    ? 'Processing...'
+                    : `Proceed to pay · ₹${Math.max(
+                        0,
+                        (completedBill.isContractorBooking
+                          ? completedBill.completedTotalAmount
+                          : (activeBooking?.totalAmount || 0)) - (activeBooking?.walletAmountUsed || 0)
+                      ).toLocaleString('en-IN')}`}
                 </BookingPrimaryButton>
               ) : activeBooking?.status === 'COMPLETED' ? (
                 <BookingPrimaryButton type="button" onClick={handleOpenReview}>

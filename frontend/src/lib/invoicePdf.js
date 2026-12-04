@@ -73,6 +73,25 @@ export function getInvoiceBreakdown({ invoice, booking }) {
   }
 }
 
+export function getBookingTypeInfo(booking) {
+  const raw = String(booking?.type || booking?.bookingType || '').trim().toUpperCase()
+  if (!raw) return null
+  const isScheduled = raw === 'SCHEDULED' || raw === 'SCHEDULE'
+  const label = isScheduled ? 'Scheduled' : raw === 'INSTANT' ? 'Instant' : raw
+  let scheduleText = ''
+  if (isScheduled && (booking?.scheduledAt || booking?.timeSlot)) {
+    const datePart = booking?.scheduledAt
+      ? new Date(booking.scheduledAt).toLocaleDateString('en-IN', {
+          day: 'numeric',
+          month: 'short',
+          year: 'numeric',
+        })
+      : ''
+    scheduleText = [datePart, booking?.timeSlot].filter(Boolean).join(' · ')
+  }
+  return { raw, isScheduled, label, scheduleText }
+}
+
 export function buildInvoicePdfBytes({ invoice, booking, companyInfo }) {
   const company = {
     brandName: 'Kaam Expert',
@@ -176,9 +195,14 @@ export function buildInvoicePdfBytes({ invoice, booking, companyInfo }) {
     drawText(clientEmail, M, leftY, 9.5, 'F1', [0.28, 0.33, 0.41])
     leftY -= 14
   }
-  if (booking?.bookingType || booking?.type) {
-    drawText(`Booking Type: ${booking.type || booking.bookingType}`, 340, rightY, 9.5, 'F1', [0.28, 0.33, 0.41])
+  const bookingTypeInfo = getBookingTypeInfo(booking)
+  if (bookingTypeInfo) {
+    drawText(`Booking Type: ${bookingTypeInfo.label}`, 340, rightY, 9.5, 'F1', [0.28, 0.33, 0.41])
     rightY -= 14
+    if (bookingTypeInfo.scheduleText) {
+      drawText(`Scheduled For: ${bookingTypeInfo.scheduleText}`, 340, rightY, 9.2, 'F1', [0.28, 0.33, 0.41])
+      rightY -= 14
+    }
   }
   if (booking?.selectedSlotLabel) {
     drawText(`Duration: ${booking.selectedSlotLabel}`, 340, rightY, 9.5, 'F1', [0.28, 0.33, 0.41])

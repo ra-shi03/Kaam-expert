@@ -127,12 +127,13 @@ export function buildEarningsGlance(entries, ratePaisePerMin, _withdrawnPaise = 
 }
 
 export function formatInrFromPaise(paise) {
+  const rupees = Math.round((Number(paise) || 0) / 100)
   return new Intl.NumberFormat('en-IN', {
     style: 'currency',
     currency: 'INR',
     minimumFractionDigits: 0,
-    maximumFractionDigits: paise % 100 === 0 ? 0 : 2,
-  }).format(paise / 100)
+    maximumFractionDigits: 0,
+  }).format(rupees)
 }
 
 export function offerDistanceKm(offerId) {

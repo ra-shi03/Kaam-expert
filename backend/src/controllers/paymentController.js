@@ -4,7 +4,7 @@ import { createOrder, verifyPaymentSignature } from '../services/paymentService.
 import { asyncHandler } from '../utils/asyncHandler.js'
 import { HTTP_STATUS, sendError, sendSuccess } from '../utils/apiResponse.js'
 import { qualifyReferralsInBackground } from '../services/referralService.js'
-import { creditEarnings, getCashWalletSettings, rechargeWallet, runInTransaction } from '../services/walletService.js'
+import { computeOnlineAssignmentShare, creditEarnings, getCashWalletSettings, rechargeWallet, runInTransaction } from '../services/walletService.js'
 import { emitToAdmins, emitToUser } from '../socket.js'
 import { USER_ROLES } from '../constants/roles.js'
 
@@ -154,15 +154,8 @@ export const verifyPayment = asyncHandler(async (req, res) => {
          if (booking.assignments && booking.assignments.length > 0) {
            for (const a of booking.assignments) {
              if (a.status === 'COMPLETED' && a.labourId) {
-               const lid = typeof a.labourId === 'object' ? a.labourId._id : a.labourId;
-               let workerShare = a.labourShare || (booking.laborShare ? Math.round(booking.laborShare / (booking.quantity || 1)) : 0)
-               if (booking.contractorInfo?.services?.length > 0) {
-                 const s = booking.contractorInfo.services.find(svc => String(svc.serviceId?._id || svc.serviceId) === String(a.serviceId?._id || a.serviceId))
-                 if (s && s.price) {
-                   const hrs = (booking.duration || booking.hours || 1) + (a.extraHours || 0)
-                   workerShare = (s.price * hrs) * 0.9
-                 }
-               }
+               const lid = typeof a.labourId === 'object' ? a.labourId._id : a.labourId
+               const workerShare = computeOnlineAssignmentShare(booking, a)
                if (workerShare > 0) {
                  // Credits recover any outstanding cash-job dues first (Rapido-style single wallet)
                  await creditEarnings({
@@ -178,7 +171,7 @@ export const verifyPayment = asyncHandler(async (req, res) => {
          } else if (booking.laborId && booking.laborShare > 0) {
            await creditEarnings({
              userId: booking.laborId,
-             amount: booking.laborShare,
+             amount: Math.round(booking.laborShare),
              context: 'PAYOUT',
              referenceId: booking._id,
              description: 'Online Payment Payout for Booking'

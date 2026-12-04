@@ -15,6 +15,9 @@ export function calculateCompletedBookingBill(booking) {
   if (!booking) {
     return {
       isContractorBooking: false,
+      completedOriginalBasePrice: 0,
+      completedDiscount: 0,
+      discountLabel: '',
       completedBasePrice: 0,
       deductedBasePrice: 0,
       completedPlatformFee: 0,
@@ -36,6 +39,15 @@ export function calculateCompletedBookingBill(booking) {
   const originalPlatformFee = booking.platformFee || 0
   const originalTaxes = booking.taxes || 0
   const originalTotalAmount = booking.totalAmount || 0
+  const rawDiscount = Math.max(
+    0,
+    Number(booking.discount ?? ((Number(booking.zoneDiscount) || 0) + (Number(booking.maxHourDiscount) || 0))) || 0
+  )
+  const rawOriginalSubTotal = Number(booking.subTotal) > 0 ? Number(booking.subTotal) : originalBasePrice + rawDiscount
+  const discountLabel =
+    booking.discountLabel ||
+    booking.zoneDiscountLabel ||
+    (rawDiscount > 0 && rawOriginalSubTotal > 0 ? `${Math.round((rawDiscount / rawOriginalSubTotal) * 100)}% Off` : '')
 
   // For regular (non-contractor) bookings, retain original billing behavior
   if (!isContractorBooking) {
@@ -44,6 +56,9 @@ export function calculateCompletedBookingBill(booking) {
       (booking.assignments || []).reduce((acc, a) => acc + (a.extraHours || 0), 0)
     return {
       isContractorBooking: false,
+      completedOriginalBasePrice: rawOriginalSubTotal,
+      completedDiscount: rawDiscount,
+      discountLabel,
       completedBasePrice: originalBasePrice,
       deductedBasePrice: 0,
       completedPlatformFee: originalPlatformFee,
@@ -64,7 +79,8 @@ export function calculateCompletedBookingBill(booking) {
 
   let totalRequestedLabours = 0
   let totalCompletedLabours = 0
-  let completedBasePrice = 0
+  let completedOriginalBasePrice = 0
+  let regularCompletedOriginal = 0
   let requestedBasePrice = 0
   let totalExtraHours = 0
 
@@ -72,6 +88,7 @@ export function calculateCompletedBookingBill(booking) {
     const sId = svc.serviceId?._id ? String(svc.serviceId._id) : String(svc.serviceId || '')
     const sName = svc.serviceId?.name || svc.name || `Service ${idx + 1}`
     const requestedQty = Number(svc.quantity) || 1
+    totalRequestedLabours += requestedQty
     const pricePerHour = Number(svc.price) || 0
 
     const slotPrice = Number(svc.slotPrice) > 0 ? Number(svc.slotPrice) : (pricePerHour * bookingHours)
@@ -111,7 +128,8 @@ export function calculateCompletedBookingBill(booking) {
     const pendingQty = Math.max(0, requestedQty - completedQty)
     const serviceDeductedAmount = slotPrice * pendingQty
 
-    completedBasePrice += serviceCompletedAmount
+    regularCompletedOriginal += regularCompletedAmount
+    completedOriginalBasePrice += serviceCompletedAmount
 
     return {
       serviceId: sId,
@@ -133,14 +151,27 @@ export function calculateCompletedBookingBill(booking) {
     }
   })
 
-  // Calculate deductions
-  const deductedBasePrice = Math.max(0, (originalBasePrice || requestedBasePrice) - completedBasePrice)
+  // Apply offer discount proportionally to completed base services
+  const requestedOriginalTotal = requestedBasePrice > 0 ? requestedBasePrice : rawOriginalSubTotal
+  const completedDiscount =
+    rawDiscount > 0 && requestedOriginalTotal > 0
+      ? Math.min(
+          regularCompletedOriginal,
+          Math.round(rawDiscount * Math.min(1, regularCompletedOriginal / requestedOriginalTotal))
+        )
+      : 0
+
+  const completedBasePrice = Math.max(0, completedOriginalBasePrice - completedDiscount)
+  const expectedDiscountedBase = originalBasePrice > 0
+    ? originalBasePrice
+    : Math.max(0, requestedOriginalTotal - rawDiscount)
+
+  // Calculate deductions for unfulfilled/pending slots
+  const deductedBasePrice = Math.max(0, expectedDiscountedBase - completedBasePrice)
 
   // Prorate platform fees & taxes based on completed ratio
   const completionRatio =
-    (originalBasePrice || requestedBasePrice) > 0
-      ? completedBasePrice / (originalBasePrice || requestedBasePrice)
-      : 0
+    expectedDiscountedBase > 0 ? completedBasePrice / expectedDiscountedBase : 0
 
   // Platform fee is a fixed dynamic fee from admin settings/booking — do not scale down unless 0 work was completed
   let completedPlatformFee = originalPlatformFee
@@ -160,6 +191,9 @@ export function calculateCompletedBookingBill(booking) {
 
   return {
     isContractorBooking: true,
+    completedOriginalBasePrice,
+    completedDiscount,
+    discountLabel,
     completedBasePrice,
     deductedBasePrice,
     completedPlatformFee,

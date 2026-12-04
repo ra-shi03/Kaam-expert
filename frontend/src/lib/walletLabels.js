@@ -24,9 +24,9 @@ export const WALLET_CONTEXT_LABELS = {
   MANUAL: 'Adjustment',
 }
 
-/** ₹ amount in rupees; negatives render as -₹X */
+/** ₹ amount rounded to whole rupees; negatives render as -₹X */
 export function formatRupees(amount) {
-  const n = Number(amount) || 0
-  const abs = Math.abs(n).toLocaleString('en-IN', { maximumFractionDigits: 2 })
+  const n = Math.round(Number(amount) || 0)
+  const abs = Math.abs(n).toLocaleString('en-IN', { maximumFractionDigits: 0 })
   return n < 0 ? `-₹${abs}` : `₹${abs}`
 }

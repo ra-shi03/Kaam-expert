@@ -10,7 +10,7 @@ import { asyncHandler } from '../utils/asyncHandler.js'
 import { HTTP_STATUS, sendError, sendSuccess } from '../utils/apiResponse.js'
 import { parseISTDateTime, calculateEndTime } from '../utils/dateHelper.js'
 import { qualifyReferralsInBackground } from '../services/referralService.js'
-import { creditEarnings, debitBookingWallet, refundBookingWalletUsage, runInTransaction, settleCashBooking, summarizeWallet } from '../services/walletService.js'
+import { computeOnlineAssignmentShare, creditEarnings, debitBookingWallet, refundBookingWalletUsage, runInTransaction, settleCashBooking, summarizeWallet } from '../services/walletService.js'
 import { Wallet } from '../models/Wallet.js'
 import { sendNotificationToUser } from '../utils/pushNotificationHelper.js'
 import { emitToAdmins, emitToUser } from '../socket.js'
@@ -921,18 +921,30 @@ export const updateBookingStatus = asyncHandler(async (req, res) => {
       // If they haven't paid yet, the paymentController will handle this payout later once they pay.
       if (booking.paymentStatus === 'PAID') {
         // Add laborShare to labor's wallet — recovers any outstanding cash-job dues first
-        if (booking.laborId && booking.laborShare > 0) {
+        if (assignment?.labourId) {
+          const lid = typeof assignment.labourId === 'object' ? assignment.labourId._id : assignment.labourId
+          const workerShare = computeOnlineAssignmentShare(booking, assignment)
+          if (workerShare > 0) {
+            await creditEarnings({
+              userId: lid,
+              amount: workerShare,
+              context: 'PAYOUT',
+              referenceId: booking._id,
+              description: 'Online Payment Payout for Completed Assignment',
+            })
+          }
+        } else if (booking.laborId && booking.laborShare > 0) {
           await creditEarnings({
             userId: booking.laborId,
-            amount: booking.laborShare,
+            amount: Math.round(booking.laborShare),
             context: 'PAYOUT',
             referenceId: booking._id,
             description: 'Payout for Online Booking'
           })
         }
 
-        // Log splits to AdminWallet for Platform Fee, Commission and total business
-        if (booking.platformFee > 0 || booking.commissionAmount > 0 || booking.basePrice > 0 || booking.taxes > 0) {
+        // Log splits to AdminWallet once the whole booking finishes
+        if (booking.status === 'COMPLETED' && (booking.platformFee > 0 || booking.commissionAmount > 0 || booking.basePrice > 0 || booking.taxes > 0)) {
           let adminWallet = await AdminWallet.findOne()
           if (!adminWallet) adminWallet = new AdminWallet()
           
@@ -1316,9 +1328,16 @@ export const generateMyInvoice = asyncHandler(async (req, res) => {
       const assignments = booking.assignments || []
       const bookingHours = booking.duration || booking.hours || 1
 
-      let subtotal = 0
+      let originalCompletedSubtotal = 0
+      let regularCompletedSubtotal = 0
+      let requestedOriginalSubtotal = 0
+
       lines = services.map((s, idx) => {
         const sId = s.serviceId?._id ? String(s.serviceId._id) : String(s.serviceId || '')
+        const requestedQty = Number(s.quantity) || 1
+        const slotPrice = Number(s.slotPrice) > 0 ? Number(s.slotPrice) : ((s.price || 0) * bookingHours)
+        requestedOriginalSubtotal += slotPrice * requestedQty
+
         let matched = assignments.filter(a => {
           const aSvcId = a.serviceId?._id ? String(a.serviceId._id) : String(a.serviceId || '')
           return aSvcId && aSvcId === sId
@@ -1326,24 +1345,37 @@ export const generateMyInvoice = asyncHandler(async (req, res) => {
         if (matched.length === 0 && assignments.length > 0) {
           let offset = 0
           for (let i = 0; i < idx; i++) offset += Number(services[i].quantity) || 1
-          matched = assignments.slice(offset, offset + (Number(s.quantity) || 1))
+          matched = assignments.slice(offset, offset + requestedQty)
         }
 
         const completedAssignments = matched.filter(a => a.status === 'COMPLETED')
         const completedCount = completedAssignments.length
         const extraHours = completedAssignments.reduce((acc, a) => acc + (Number(a.extraHours) || 0), 0)
-        const lineAmount = ((s.price || 0) * bookingHours * completedCount) + ((s.price || 0) * extraHours)
-        subtotal += lineAmount
+        const unitHourly = bookingHours > 0 ? (slotPrice / bookingHours) : (s.price || 0)
+        const regularAmount = slotPrice * completedCount
+        const lineAmount = regularAmount + (unitHourly * extraHours)
+        regularCompletedSubtotal += regularAmount
+        originalCompletedSubtotal += lineAmount
 
         return {
-          description: `Service - ${s.serviceId?.name || 'Contractor Service'} (${completedCount}/${s.quantity || 1} completed)`,
+          description: `Service - ${s.serviceId?.name || 'Contractor Service'} (${completedCount}/${requestedQty} completed)`,
           categoryId: booking.subcategoryId,
           billableUnits: completedCount,
-          ratePerUnit: s.price || 0,
+          ratePerUnit: slotPrice,
           amount: lineAmount,
           gstAmount: 0,
         }
       })
+
+      const rawDiscount = Math.max(
+        0,
+        Number(booking.discount ?? ((Number(booking.zoneDiscount) || 0) + (Number(booking.maxHourDiscount) || 0))) || 0,
+      )
+      const requestedBase = requestedOriginalSubtotal > 0 ? requestedOriginalSubtotal : (Number(booking.subTotal) || 0)
+      const appliedDiscount = rawDiscount > 0 && requestedBase > 0
+        ? Math.min(regularCompletedSubtotal, Math.round(rawDiscount * Math.min(1, regularCompletedSubtotal / requestedBase)))
+        : 0
+      const subtotal = Math.max(0, originalCompletedSubtotal - appliedDiscount)
 
       const originalBase = booking.basePrice || subtotal
       const ratio = originalBase > 0 ? subtotal / originalBase : 0
