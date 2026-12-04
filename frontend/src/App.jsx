@@ -73,13 +73,18 @@ function App() {
           }),
         )
       }
-      // You can replace this with a custom toast notification library like react-hot-toast if desired
       if (payload?.notification && payload?.data?.type !== 'booking_received') {
-        alert(`New Notification: ${payload.notification.title}\n${payload.notification.body}`);
-      }
-      if (payload.data?.link) {
-        // Optional navigation handling based on data payload
-        console.log('Navigating to', payload.data.link);
+        window.dispatchEvent(
+          new CustomEvent('kaam-live-notification', {
+            detail: {
+              _id: payload?.data?.notificationId || null,
+              type: payload?.data?.type || 'general',
+              title: payload.notification.title,
+              body: payload.notification.body || '',
+              url: payload?.data?.url || payload?.data?.link || '/app',
+            },
+          }),
+        )
       }
     });
   }, []);

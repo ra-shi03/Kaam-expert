@@ -13,6 +13,7 @@ import { qualifyReferralsInBackground } from '../services/referralService.js'
 import { computeOnlineAssignmentShare, creditEarnings, debitBookingWallet, refundBookingWalletUsage, runInTransaction, settleCashBooking, summarizeWallet } from '../services/walletService.js'
 import { Wallet } from '../models/Wallet.js'
 import { sendNotificationToUser } from '../utils/pushNotificationHelper.js'
+import { notifyAdmins } from '../services/notificationService.js'
 import { emitToAdmins, emitToUser } from '../socket.js'
 
 /**
@@ -687,6 +688,12 @@ export const createBooking = asyncHandler(async (req, res) => {
     paymentMethod: booking.paymentMethod,
     status: booking.status,
   })
+  const jobRef = String(booking._id).slice(-6).toUpperCase()
+  notifyAdmins({
+    title: 'New booking created',
+    body: `${type === 'SCHEDULED' ? 'Scheduled' : 'Instant'} booking #${jobRef} (₹${Math.round(booking.totalAmount || 0)}, ${paymentMethod}).`,
+    data: { type: 'admin_new_booking', bookingId: String(booking._id), url: '/admin/bookings' },
+  })
 
   return sendSuccess(res, { message: 'Booking created successfully', statusCode: HTTP_STATUS.CREATED, data: { booking } })
 })
@@ -920,6 +927,7 @@ export const updateBookingStatus = asyncHandler(async (req, res) => {
       // ONLY payout if the customer has actually completed the online payment.
       // If they haven't paid yet, the paymentController will handle this payout later once they pay.
       if (booking.paymentStatus === 'PAID') {
+        const jobRef = String(booking._id).slice(-6).toUpperCase()
         // Add laborShare to labor's wallet — recovers any outstanding cash-job dues first
         if (assignment?.labourId) {
           const lid = typeof assignment.labourId === 'object' ? assignment.labourId._id : assignment.labourId
@@ -932,14 +940,25 @@ export const updateBookingStatus = asyncHandler(async (req, res) => {
               referenceId: booking._id,
               description: 'Online Payment Payout for Completed Assignment',
             })
+            sendNotificationToUser(lid, {
+              title: 'Payment received 💰',
+              body: `₹${workerShare} credited to your wallet for job #${jobRef}.`,
+              data: { type: 'payout_credited', bookingId: String(booking._id), url: '/app/earnings' },
+            })
           }
         } else if (booking.laborId && booking.laborShare > 0) {
+          const payoutAmt = Math.round(booking.laborShare)
           await creditEarnings({
             userId: booking.laborId,
-            amount: Math.round(booking.laborShare),
+            amount: payoutAmt,
             context: 'PAYOUT',
             referenceId: booking._id,
             description: 'Payout for Online Booking'
+          })
+          sendNotificationToUser(booking.laborId, {
+            title: 'Payment received 💰',
+            body: `₹${payoutAmt} credited to your wallet for job #${jobRef}.`,
+            data: { type: 'payout_credited', bookingId: String(booking._id), url: '/app/earnings' },
           })
         }
 

@@ -23,52 +23,51 @@ export async function requestNotificationPermission() {
   return false;
 }
 
-// Register service worker explicitly
+// Register service worker explicitly and wait until it is active
 async function registerServiceWorker() {
-  if ('serviceWorker' in navigator) {
-    try {
-      const registration = await navigator.serviceWorker.register('/firebase-messaging-sw.js');
-      console.log('Service Worker registered:', registration);
-      return registration;
-    } catch (error) {
-      console.error('Service Worker registration failed:', error);
-      throw error;
+  if (!('serviceWorker' in navigator)) {
+    return null
+  }
+  try {
+    const registration = await navigator.serviceWorker.register('/firebase-messaging-sw.js')
+    if (!registration.active) {
+      await Promise.race([
+        navigator.serviceWorker.ready,
+        new Promise((resolve) => setTimeout(resolve, 4000)),
+      ])
     }
-  } else {
-    throw new Error('Service Workers are not supported in this browser');
+    return registration
+  } catch (error) {
+    console.warn('Service Worker registration unavailable:', error?.message || error)
+    return null
   }
 }
 
 // Get FCM token
 export async function getFCMToken() {
   if (!messaging) {
-    console.error('Firebase messaging is not initialized');
-    return null;
+    console.warn('Firebase messaging is not initialized')
+    return null
   }
   try {
-    const registration = await registerServiceWorker();
-    
+    const registration = await registerServiceWorker()
+    if (!registration) return null
+
     try {
-      await registration.update();
-    } catch (e) {
-      console.warn('SW update failed', e);
+      await registration.update()
+    } catch {
+      /* ignore transient SW update checks */
     }
 
     const token = await getToken(messaging, {
       vapidKey: VAPID_KEY || undefined,
-      serviceWorkerRegistration: registration
-    });
+      serviceWorkerRegistration: registration,
+    })
 
-    if (token) {
-      console.log('FCM Token obtained:', token);
-      return token;
-    } else {
-      console.log('No FCM token available');
-      return null;
-    }
+    return token || null
   } catch (error) {
-    console.error('Error getting FCM token:', error);
-    throw error;
+    console.error('Error getting FCM token:', error)
+    throw error
   }
 }
 

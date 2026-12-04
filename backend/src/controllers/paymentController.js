@@ -7,6 +7,7 @@ import { qualifyReferralsInBackground } from '../services/referralService.js'
 import { computeOnlineAssignmentShare, creditEarnings, getCashWalletSettings, rechargeWallet, runInTransaction } from '../services/walletService.js'
 import { emitToAdmins, emitToUser } from '../socket.js'
 import { USER_ROLES } from '../constants/roles.js'
+import { sendNotificationToUser } from '../utils/pushNotificationHelper.js'
 
 /** Paid top-ups of the labour wallet. WALLET_CLEARANCE is the legacy "pay dues" purpose — same behaviour. */
 const WALLET_TOPUP_PURPOSES = new Set(['WALLET_RECHARGE', 'WALLET_CLEARANCE'])
@@ -126,6 +127,11 @@ export const verifyPayment = asyncHandler(async (req, res) => {
         action: 'dues_cleared',
         userId: pTx.userId,
       })
+      sendNotificationToUser(pTx.userId, {
+        title: 'Wallet recharged ✅',
+        body: `₹${Math.round(pTx.amount)} added to your cash wallet.`,
+        data: { type: 'wallet_recharged', url: '/app/wallet' },
+      })
     }
     return sendSuccess(res, {
       message: credited ? 'Wallet recharged successfully' : 'Payment already verified',
@@ -146,10 +152,10 @@ export const verifyPayment = asyncHandler(async (req, res) => {
       const alreadyPaid = booking.paymentStatus === 'PAID'
       booking.paymentStatus = 'PAID'
       await booking.save()
-      
-      // In Phase 4, Online Payment commission handling:
-      // Since platform receives the money, the labor's selfWallet is credited the laborShare
-      // (skipped if an earlier order already paid this booking, so the worker is never paid twice)
+
+      const jobRef = String(booking._id).slice(-6).toUpperCase()
+
+      // Credit worker payout if booking is already COMPLETED (skipped if paid earlier so worker is never paid twice)
       if (booking.status === 'COMPLETED' && !alreadyPaid) {
          if (booking.assignments && booking.assignments.length > 0) {
            for (const a of booking.assignments) {
@@ -165,31 +171,50 @@ export const verifyPayment = asyncHandler(async (req, res) => {
                    referenceId: booking._id,
                    description: 'Online Payment Payout for Completed Assignment'
                  })
+                 sendNotificationToUser(lid, {
+                   title: 'Payment received 💰',
+                   body: `₹${workerShare} credited to your wallet for job #${jobRef}.`,
+                   data: { type: 'payout_credited', bookingId: String(booking._id), url: '/app/earnings' },
+                 })
                }
              }
            }
          } else if (booking.laborId && booking.laborShare > 0) {
+           const payoutAmt = Math.round(booking.laborShare)
            await creditEarnings({
              userId: booking.laborId,
-             amount: Math.round(booking.laborShare),
+             amount: payoutAmt,
              context: 'PAYOUT',
              referenceId: booking._id,
              description: 'Online Payment Payout for Booking'
            })
-         }
-         
-         // Notify both labour and client
-         emitToUser(booking.clientId, 'BOOKING_STATUS_UPDATE', { bookingId: booking._id, status: booking.status, paymentStatus: 'PAID' })
-         if (booking.laborId) emitToUser(booking.laborId, 'BOOKING_STATUS_UPDATE', { bookingId: booking._id, status: booking.status, paymentStatus: 'PAID' })
-         if (booking.assignments && booking.assignments.length > 0) {
-           booking.assignments.forEach((a) => {
-             const lid = typeof a.labourId === 'object' ? a.labourId._id : a.labourId
-             if (lid) emitToUser(lid, 'BOOKING_STATUS_UPDATE', { bookingId: booking._id, status: booking.status, paymentStatus: 'PAID' })
+           sendNotificationToUser(booking.laborId, {
+             title: 'Payment received 💰',
+             body: `₹${payoutAmt} credited to your wallet for job #${jobRef}.`,
+             data: { type: 'payout_credited', bookingId: String(booking._id), url: '/app/earnings' },
            })
          }
-         emitToAdmins('ADMIN_BOOKINGS_UPDATED', { bookingId: booking._id, action: 'online_paid', status: booking.status, paymentStatus: 'PAID' })
          emitToAdmins('ADMIN_WALLETS_UPDATED', { reason: 'online_booking_payout', bookingId: booking._id })
       }
+
+      if (!alreadyPaid) {
+        sendNotificationToUser(booking.userId, {
+          title: 'Payment successful ✅',
+          body: `Online payment of ₹${Math.round(pTx.amount || booking.totalAmount || 0)} confirmed for booking #${jobRef}.`,
+          data: { type: 'booking_update', bookingId: String(booking._id), url: '/app/bookings' },
+        })
+      }
+
+      // Notify customer, labour(s), and admins over socket regardless of whether completed before or after paying
+      emitToUser(booking.userId, 'BOOKING_STATUS_UPDATE', { bookingId: booking._id, status: booking.status, paymentStatus: 'PAID' })
+      if (booking.laborId) emitToUser(booking.laborId, 'BOOKING_STATUS_UPDATE', { bookingId: booking._id, status: booking.status, paymentStatus: 'PAID' })
+      if (booking.assignments && booking.assignments.length > 0) {
+        booking.assignments.forEach((a) => {
+          const lid = typeof a.labourId === 'object' ? a.labourId._id : a.labourId
+          if (lid) emitToUser(lid, 'BOOKING_STATUS_UPDATE', { bookingId: booking._id, status: booking.status, paymentStatus: 'PAID' })
+        })
+      }
+      emitToAdmins('ADMIN_BOOKINGS_UPDATED', { bookingId: booking._id, action: 'online_paid', status: booking.status, paymentStatus: 'PAID' })
     }
   } else if (pTx.purpose === 'INVOICE' && pTx.invoiceId) {
     const Invoice = (await import('../models/Invoice.js')).Invoice

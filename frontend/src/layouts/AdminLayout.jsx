@@ -16,6 +16,7 @@ import {
   User,
 } from 'lucide-react'
 import { useAuth } from '../hooks/useAuth.js'
+import { useNotifications } from '../hooks/useNotifications.js'
 import { ADMIN_NAV_SECTIONS, getAdminTitle } from '../config/adminNavigation.js'
 import { appSpring } from '../components/app/appMotion.js'
 import { GlassPanel } from '../components/ui/GlassPanel.jsx'
@@ -28,6 +29,10 @@ export function AdminLayout() {
   const navigate = useNavigate()
   const { user, logout } = useAuth()
   const reduce = useReducedMotion()
+  const { items: notifItems, unreadCount: notifUnread, loading: notifLoading, markRead, markAllRead } = useNotifications({
+    limit: 20,
+    enabled: Boolean(user),
+  })
 
   const [collapsed, setCollapsed] = useState(() => {
     try {
@@ -271,9 +276,14 @@ export function AdminLayout() {
                 className="relative flex h-11 w-11 items-center justify-center rounded-xl border border-slate-200/70 bg-white text-slate-600 shadow-sm transition hover:border-brand/25 hover:text-brand hover:shadow-md"
                 aria-expanded={notifOpen}
                 aria-haspopup="true"
-                aria-label="Notifications"
+                aria-label={notifUnread > 0 ? `Notifications, ${notifUnread} unread` : 'Notifications'}
               >
                 <Bell className="h-5 w-5" aria-hidden />
+                {notifUnread > 0 ? (
+                  <span className="absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-rose-500 px-1 text-[10px] font-black text-white ring-2 ring-white">
+                    {notifUnread > 9 ? '9+' : notifUnread}
+                  </span>
+                ) : null}
               </button>
               <AnimatePresence>
                 {notifOpen ? (
@@ -282,13 +292,62 @@ export function AdminLayout() {
                     animate={{ opacity: 1, y: 0, scale: 1 }}
                     exit={reduce ? undefined : { opacity: 0, y: 4, scale: 0.98 }}
                     transition={{ duration: 0.18 }}
-                    className="absolute right-0 top-[calc(100%+0.5rem)] z-50 w-[min(calc(100vw-2rem),20rem)] origin-top-right"
+                    className="absolute right-0 top-[calc(100%+0.5rem)] z-50 w-[min(calc(100vw-2rem),22rem)] origin-top-right"
                   >
-                    <GlassPanel className="p-4 shadow-xl ring-1 ring-slate-200/60">
-                      <p className="text-sm font-bold text-slate-900">Notifications</p>
-                      <p className="mt-2 text-xs leading-relaxed text-slate-600">
-                        No new alerts. Booking approvals, KYC queues, and payment events will appear here.
-                      </p>
+                    <GlassPanel className="overflow-hidden p-0 shadow-xl ring-1 ring-slate-200/60">
+                      <div className="flex items-center justify-between border-b border-slate-200/70 px-4 py-3">
+                        <p className="text-sm font-bold text-slate-900">
+                          Notifications{notifUnread > 0 ? ` (${notifUnread})` : ''}
+                        </p>
+                        {notifUnread > 0 ? (
+                          <button
+                            type="button"
+                            onClick={markAllRead}
+                            className="text-xs font-bold text-brand hover:underline"
+                          >
+                            Mark all read
+                          </button>
+                        ) : null}
+                      </div>
+                      <div className="max-h-80 overflow-y-auto divide-y divide-slate-100">
+                        {notifLoading ? (
+                          <p className="p-4 text-xs font-medium text-slate-500">Loading…</p>
+                        ) : notifItems.length === 0 ? (
+                          <p className="p-4 text-xs leading-relaxed text-slate-600">
+                            No alerts yet. New bookings, KYC requests, complaints, and withdrawal alerts will appear here.
+                          </p>
+                        ) : (
+                          notifItems.map((n) => (
+                            <button
+                              key={n._id}
+                              type="button"
+                              onClick={() => {
+                                if (!n.readAt) markRead(n._id)
+                                setNotifOpen(false)
+                                if (n.url) navigate(n.url)
+                              }}
+                              className={`flex w-full items-start gap-2.5 px-4 py-3 text-left transition hover:bg-slate-50 ${
+                                !n.readAt ? 'bg-brand/[0.04]' : ''
+                              }`}
+                            >
+                              <span
+                                className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${
+                                  !n.readAt ? 'bg-brand' : 'bg-transparent'
+                                }`}
+                              />
+                              <div className="min-w-0 flex-1">
+                                <p className="truncate text-xs font-bold text-slate-900">{n.title}</p>
+                                {n.body ? (
+                                  <p className="mt-0.5 line-clamp-2 text-[11px] leading-snug text-slate-600">{n.body}</p>
+                                ) : null}
+                                <p className="mt-1 text-[10px] font-medium text-slate-400">
+                                  {new Date(n.createdAt).toLocaleString('en-IN', { dateStyle: 'short', timeStyle: 'short' })}
+                                </p>
+                              </div>
+                            </button>
+                          ))
+                        )}
+                      </div>
                     </GlassPanel>
                   </motion.div>
                 ) : null}

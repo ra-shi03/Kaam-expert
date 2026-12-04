@@ -491,12 +491,18 @@ function AppShellContent({ kycLocked }) {
                   <h1 className="truncate text-lg font-extrabold tracking-tight text-slate-900">{title}</h1>
                   <p className="truncate text-xs font-medium leading-snug text-slate-500">{headerTagline}</p>
                 </div>
-                <motion.div
-                  className="hidden h-10 w-10 shrink-0 items-center justify-center rounded-xl shadow-inner ring-1 sm:flex bg-linear-to-br from-brand/15 to-brand-muted/60 text-brand ring-brand/15"
-                  aria-hidden
+                <Link
+                  to="/app/inbox"
+                  className="relative flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-slate-200/70 bg-white/90 text-slate-700 shadow-sm transition hover:border-brand/30 hover:text-slate-900 active:scale-95"
+                  aria-label={inboxUnread > 0 ? `Notifications, ${inboxUnread} unread` : 'Notifications'}
                 >
-                  <Sparkles className="h-5 w-5" />
-                </motion.div>
+                  <Bell className="h-5 w-5" aria-hidden />
+                  {inboxUnread > 0 ? (
+                    <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-500 px-1 text-[9px] font-black text-white ring-2 ring-white">
+                      {inboxUnread > 9 ? '9+' : inboxUnread}
+                    </span>
+                  ) : null}
+                </Link>
               </GlassPanel>
             )}
           </header>
