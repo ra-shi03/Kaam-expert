@@ -206,12 +206,20 @@ export const verifyPayment = asyncHandler(async (req, res) => {
       }
 
       // Notify customer, labour(s), and admins over socket regardless of whether completed before or after paying
-      emitToUser(booking.userId, 'BOOKING_STATUS_UPDATE', { bookingId: booking._id, status: booking.status, paymentStatus: 'PAID' })
-      if (booking.laborId) emitToUser(booking.laborId, 'BOOKING_STATUS_UPDATE', { bookingId: booking._id, status: booking.status, paymentStatus: 'PAID' })
+      emitToUser(booking.userId, 'BOOKING_STATUS_UPDATE', { bookingId: booking._id, status: booking.status, bookingStatus: booking.status, paymentStatus: 'PAID' })
+      if (booking.laborId) emitToUser(booking.laborId, 'BOOKING_STATUS_UPDATE', { bookingId: booking._id, status: booking.status, bookingStatus: booking.status, paymentStatus: 'PAID' })
       if (booking.assignments && booking.assignments.length > 0) {
         booking.assignments.forEach((a) => {
           const lid = typeof a.labourId === 'object' ? a.labourId._id : a.labourId
-          if (lid) emitToUser(lid, 'BOOKING_STATUS_UPDATE', { bookingId: booking._id, status: booking.status, paymentStatus: 'PAID' })
+          if (lid) {
+            emitToUser(lid, 'BOOKING_STATUS_UPDATE', {
+              bookingId: booking._id,
+              status: a.status,
+              bookingStatus: booking.status,
+              labourId: String(lid),
+              paymentStatus: 'PAID',
+            })
+          }
         })
       }
       emitToAdmins('ADMIN_BOOKINGS_UPDATED', { bookingId: booking._id, action: 'online_paid', status: booking.status, paymentStatus: 'PAID' })

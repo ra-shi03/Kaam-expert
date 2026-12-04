@@ -12,6 +12,7 @@ import { AppPrimaryButton } from '../../components/app/AppPrimaryButton.jsx'
 import { GlassPanel } from '../../components/ui/GlassPanel.jsx'
 import { formatInrFromPaise } from '../../lib/labourEarningsFlow.js'
 import { formatRupees } from '../../lib/walletLabels.js'
+import { isBookingCompletedForWorker } from '../../lib/bookingLabourShare.js'
 
 const ACCOUNT_NUMBER_REGEX = /^\d{9,18}$/
 const IFSC_REGEX = /^[A-Z]{4}0[A-Z0-9]{6}$/
@@ -57,7 +58,7 @@ export function AppEarningsPage() {
       let onlineSum = 0
       let cashSum = 0
       allBookings.forEach(b => {
-        if (b.paymentStatus === 'PAID') {
+        if (isBookingCompletedForWorker(b, user?._id)) {
           let share = b.laborShare || b.basePrice || 0
           
           // Bulk booking share split logic

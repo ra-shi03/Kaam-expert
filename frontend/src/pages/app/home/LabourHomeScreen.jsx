@@ -75,7 +75,7 @@ import {
   markNotificationRead,
   subscribeLabourNotifications,
 } from '../../../lib/labourNotifications.js'
-import { getLabourBookingShare } from '../../../lib/bookingLabourShare.js'
+import { getLabourBookingShare, getWorkerBookingStatus } from '../../../lib/bookingLabourShare.js'
 import { useNotifications } from '../../../hooks/useNotifications.js'
 import { useBranding } from '../../../context/BrandingContext.jsx'
 
@@ -182,9 +182,13 @@ export function LabourHomeScreen({ user }) {
     }
     socket.on('WALLET_UPDATED', handleWalletOrWithdrawalUpdate)
     socket.on('WITHDRAWAL_STATUS_UPDATE', handleWalletOrWithdrawalUpdate)
+    socket.on('BOOKING_STATUS_UPDATE', handleWalletOrWithdrawalUpdate)
+    socket.on('BOOKING_ACCEPTED', handleWalletOrWithdrawalUpdate)
     return () => {
       socket.off('WALLET_UPDATED', handleWalletOrWithdrawalUpdate)
       socket.off('WITHDRAWAL_STATUS_UPDATE', handleWalletOrWithdrawalUpdate)
+      socket.off('BOOKING_STATUS_UPDATE', handleWalletOrWithdrawalUpdate)
+      socket.off('BOOKING_ACCEPTED', handleWalletOrWithdrawalUpdate)
     }
   }, [socket, loadBookings])
 
@@ -299,8 +303,8 @@ export function LabourHomeScreen({ user }) {
 
 
   const todayBooking = useMemo(() => {
-    return activeBookings.find(b => ['ACCEPTED', 'EN_ROUTE', 'STARTED'].includes(b.status))
-  }, [activeBookings])
+    return activeBookings.find(b => ['ACCEPTED', 'ASSIGNED', 'EN_ROUTE', 'STARTED'].includes(getWorkerBookingStatus(b, user?._id)))
+  }, [activeBookings, user?._id])
 
   const todayAssignment = useMemo(() => {
     if (!todayBooking) return { job: null, kind: null, raw: null }
@@ -327,7 +331,7 @@ export function LabourHomeScreen({ user }) {
   const todayJob = todayAssignment.job
 
   const upcomingSchedule = useMemo(() => {
-    const scheduled = activeBookings.filter(b => b.type === 'SCHEDULED' && ['ACCEPTED'].includes(b.status) && b._id !== todayBooking?._id)
+    const scheduled = activeBookings.filter(b => b.type === 'SCHEDULED' && ['ACCEPTED'].includes(getWorkerBookingStatus(b, user?._id)) && b._id !== todayBooking?._id)
     return scheduled.map(b => ({
       id: b._id,
       when: new Date(b.scheduledAt).toLocaleDateString(),

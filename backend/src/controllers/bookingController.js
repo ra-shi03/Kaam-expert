@@ -375,11 +375,11 @@ export const createBooking = asyncHandler(async (req, res) => {
       return sendError(res, { message: 'scheduledAt date and timeSlot (startTime) are required for SCHEDULED bookings', statusCode: HTTP_STATUS.BAD_REQUEST })
     }
     const parsedScheduled = parseISTDateTime(scheduledAt, timeSlot)
-    // Scheduled booking must be in the future and at least 45 minutes in advance (allowing slight clock tolerance)
-    if (parsedScheduled.getTime() < Date.now() + 45 * 60 * 1000) {
-      return sendError(res, { 
-        message: 'Scheduled bookings must be at least 1 hour in advance so workers can be broadcasted 1 hour before. For immediate service, please choose Instant booking.', 
-        statusCode: HTTP_STATUS.BAD_REQUEST 
+    // Scheduled booking must be strictly at least 1 hour (60 minutes) from current time (zero tolerance delay)
+    if (isNaN(parsedScheduled.getTime()) || parsedScheduled.getTime() < Date.now() + 60 * 60 * 1000) {
+      return sendError(res, {
+        message: 'Scheduled bookings must be at least 1 hour from the current time so workers can be notified 1 hour before. For immediate service, please choose Instant booking.',
+        statusCode: HTTP_STATUS.BAD_REQUEST
       })
     }
   }
@@ -750,7 +750,8 @@ export const getMyBookings = asyncHandler(async (req, res) => {
       $or: [
         { userId: _id },
         { laborId: _id, status: { $in: ['ACCEPTED', 'ASSIGNED', 'EN_ROUTE', 'STARTED', 'COMPLETED', 'CANCELLED'] } },
-        { acceptedLabourIds: _id }
+        { acceptedLabourIds: _id },
+        { 'assignments.labourId': _id },
       ] 
     }
   } else {
@@ -977,12 +978,34 @@ export const updateBookingStatus = asyncHandler(async (req, res) => {
     }
   }
 
+  const updatedLabourId = assignment
+    ? String(typeof assignment.labourId === 'object' ? assignment.labourId._id : assignment.labourId)
+    : (booking.laborId ? String(typeof booking.laborId === 'object' ? booking.laborId._id : booking.laborId) : null)
+
   // Notify customer
-  emitToUser(booking.userId, 'BOOKING_STATUS_UPDATE', { bookingId: booking._id, status })
+  emitToUser(booking.userId, 'BOOKING_STATUS_UPDATE', {
+    bookingId: booking._id,
+    status: booking.status,
+    bookingStatus: booking.status,
+    ...(updatedLabourId ? { labourId: updatedLabourId, assignmentStatus: status } : {}),
+  })
   if (booking.assignments && booking.assignments.length > 0) {
     booking.assignments.forEach((a) => {
       const lid = typeof a.labourId === 'object' ? a.labourId._id : a.labourId
-      if (lid) emitToUser(lid, 'BOOKING_STATUS_UPDATE', { bookingId: booking._id, status })
+      if (lid) {
+        emitToUser(lid, 'BOOKING_STATUS_UPDATE', {
+          bookingId: booking._id,
+          status: a.status,
+          bookingStatus: booking.status,
+          ...(updatedLabourId ? { labourId: updatedLabourId, assignmentStatus: status } : {}),
+        })
+      }
+    })
+  } else if (booking.laborId) {
+    emitToUser(booking.laborId, 'BOOKING_STATUS_UPDATE', {
+      bookingId: booking._id,
+      status: booking.status,
+      bookingStatus: booking.status,
     })
   }
   emitToAdmins('ADMIN_BOOKINGS_UPDATED', {
@@ -1013,8 +1036,17 @@ export const updateBookingStatus = asyncHandler(async (req, res) => {
       })
     }
     
-    // To Labourers
-    if (booking.assignments && booking.assignments.length > 0) {
+    // To Labourers: notify only the worker whose assignment updated (or all if single booking)
+    if (assignment?.labourId) {
+      const lid = typeof assignment.labourId === 'object' ? assignment.labourId._id : assignment.labourId
+      if (lid) {
+        sendNotificationToUser(lid, {
+          title: 'Job Status Update',
+          body: `Your job status has been updated to ${String(status).replace('_', ' ')}`,
+          data: { type: 'booking_update', bookingId: String(booking._id), url: `/app/active-job/${booking._id}` }
+        })
+      }
+    } else if (booking.assignments && booking.assignments.length > 0) {
       booking.assignments.forEach(a => {
         const lid = typeof a.labourId === 'object' ? a.labourId._id : a.labourId;
         if (lid) {

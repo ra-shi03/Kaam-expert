@@ -30,10 +30,14 @@ export function NotificationSoundListener() {
   const timerRef = useRef(null)
 
   const pushToast = useCallback((payload) => {
-    if (!payload?.title || payload?.type === 'booking_received' || payload?.data?.type === 'booking_received') {
-      return
-    }
-    const idKey = payload._id ? `id:${payload._id}` : `txt:${payload.title}|${payload.body || ''}`
+    if (!payload?.title) return
+    const payloadType = payload?.type || payload?.data?.type
+    const bookingId = payload?.data?.bookingId || payload?.bookingId || null
+    const idKey = payload._id
+      ? `id:${payload._id}`
+      : payloadType === 'booking_received' && bookingId
+        ? `bcast:${bookingId}`
+        : `txt:${payload.title}|${payload.body || ''}`
     const now = Date.now()
     const prevTs = seenKeysRef.current.get(idKey)
     if (prevTs && now - prevTs < 5000) return
@@ -53,6 +57,8 @@ export function NotificationSoundListener() {
 
     setToast({
       id: payload._id || null,
+      type: payloadType || 'general',
+      bookingId: bookingId ? String(bookingId) : null,
       title: payload.title,
       body: payload.body || '',
       url: payload.url || fallbackUrl,
@@ -81,8 +87,9 @@ export function NotificationSoundListener() {
     if (!socket) return undefined
     const handlers = SOUND_EVENTS.map((eventName) => {
       const fn = (payload) => {
-        if (payload?.type === 'booking_received') return // BroadcastPopup rings /broadcast.mp3 for job offers
-        playNotificationSound()
+        const isBroadcast =
+          payload?.type === 'booking_received' || payload?.data?.type === 'booking_received'
+        playNotificationSound({ urgent: isBroadcast })
         if (eventName === 'NOTIFICATION_NEW' && payload) {
           pushToast(payload)
         }
@@ -96,7 +103,7 @@ export function NotificationSoundListener() {
   if (!toast) return null
 
   return (
-    <div className="pointer-events-none fixed inset-x-0 top-3 z-[120] mx-auto flex max-w-md justify-center px-3">
+    <div className="pointer-events-none fixed inset-x-0 top-3 z-[320] mx-auto flex max-w-md justify-center px-3">
       <div
         role="status"
         className="pointer-events-auto flex w-full items-start gap-3 rounded-2xl border border-slate-200/90 bg-white/95 p-3.5 text-slate-900 shadow-2xl shadow-slate-900/15 backdrop-blur-md"
@@ -106,8 +113,13 @@ export function NotificationSoundListener() {
           onClick={() => {
             const target = toast.url
             const id = toast.id
+            const bookingId = toast.bookingId
+            const toastType = toast.type
             setToast(null)
             if (id) notificationsApi.markRead(id).catch(() => {})
+            if (toastType === 'booking_received' && bookingId) {
+              window.dispatchEvent(new CustomEvent('kaam-open-broadcast', { detail: { bookingId } }))
+            }
             if (target) navigate(target)
           }}
           className="flex min-w-0 flex-1 items-start gap-3 text-left"

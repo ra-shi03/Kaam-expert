@@ -118,6 +118,24 @@ export function todayISODate() {
   return `${y}-${m}-${day}`
 }
 
+/** Earliest valid scheduled date/time: strictly >= 1 hour from now (rounded up to next minute so seconds never cause a shortfall). */
+export function getMinScheduledDateTime(now = new Date()) {
+  const minTimestampMs = now.getTime() + 60 * 60 * 1000
+  const ceiledMs = Math.ceil(minTimestampMs / 60000) * 60000
+  const minDateObj = new Date(ceiledMs)
+  const y = minDateObj.getFullYear()
+  const m = String(minDateObj.getMonth() + 1).padStart(2, '0')
+  const day = String(minDateObj.getDate()).padStart(2, '0')
+  const hh = String(minDateObj.getHours()).padStart(2, '0')
+  const mm = String(minDateObj.getMinutes()).padStart(2, '0')
+  return {
+    minTimestampMs,
+    ceiledMs,
+    minDateStr: `${y}-${m}-${day}`,
+    minTimeStr: `${hh}:${mm}`,
+  }
+}
+
 export function maxISODate(days = 5) {
   const d = new Date()
   d.setDate(d.getDate() + days)

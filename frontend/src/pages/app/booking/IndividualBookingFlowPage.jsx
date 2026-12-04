@@ -56,6 +56,7 @@ import {
   durationKindToDays,
   formatDuration,
   formatInr,
+  getMinScheduledDateTime,
   todayISODate,
   maxISODate,
 } from '../../../lib/individualBookings.js'
@@ -452,14 +453,41 @@ export function IndividualBookingFlowPage() {
       availableServicesCount: availableServicesList.length,
     })
 
-    // Helper to find service object for an item
+    // Helper to find service object for an item (prefer fresh catalog entry with merged zone & slot offers)
     const getServiceDoc = (sId) => {
       if (!sId) return null
+      const fromCatalog = availableServicesList.find(s => String(s._id) === String(sId) || String(s.value) === String(sId))
+      if (fromCatalog) return fromCatalog
       if (draft.service && (String(draft.service._id) === String(sId) || String(draft.service.serviceId) === String(sId)) && Array.isArray(draft.service.durationPricing) && draft.service.durationPricing.length > 0) {
         return draft.service
       }
-      return availableServicesList.find(s => String(s._id) === String(sId) || String(s.value) === String(sId))
-        || (String(currentServiceObj?._id) === String(sId) ? currentServiceObj : null)
+      return String(currentServiceObj?._id) === String(sId) ? currentServiceObj : null
+    }
+
+    const withOffer = (slotPrice, primarySrv, slotMinutes) => {
+      if (!(slotPrice > 0) || !primarySrv) {
+        return { price: slotPrice, discountedPrice: slotPrice, discountValue: 0, discountType: 'PERCENTAGE', discountLabel: '' }
+      }
+      const dp = (primarySrv.durationPricing || []).find(p => p.minutes === slotMinutes && p.isActive !== false)
+      const discVal = Number(dp?.discountValue) > 0
+        ? Number(dp.discountValue)
+        : (Number(primarySrv.discountValue) > 0 ? Number(primarySrv.discountValue) : 0)
+      const discType = Number(dp?.discountValue) > 0
+        ? (dp.discountType || 'PERCENTAGE')
+        : (primarySrv.discountType || 'PERCENTAGE')
+      if (!(discVal > 0)) {
+        return { price: slotPrice, discountedPrice: slotPrice, discountValue: 0, discountType: discType, discountLabel: '' }
+      }
+      const discAmt = discType === 'FIXED'
+        ? Math.min(slotPrice, Math.round(discVal))
+        : Math.round((slotPrice * discVal) / 100)
+      return {
+        price: slotPrice,
+        discountedPrice: Math.max(0, slotPrice - discAmt),
+        discountValue: discVal,
+        discountType: discType,
+        discountLabel: discType === 'FIXED' ? `₹${discVal} OFF` : `${discVal}% OFF`,
+      }
     }
 
     if (isContractor) {
@@ -487,6 +515,7 @@ export function IndividualBookingFlowPage() {
       }
 
       if (adminSlotMap.size > 0) {
+        const primarySrv = targetServices[0]?.srv || null
         const slots = Array.from(adminSlotMap.values()).map(slot => {
           const price = targetServices.reduce((acc, item) => {
             const srv = item.srv
@@ -498,16 +527,17 @@ export function IndividualBookingFlowPage() {
           }, 0)
           return {
             ...slot,
-            price
+            ...withOffer(price, primarySrv, slot.minutes),
           }
         }).sort((a, b) => a.minutes - b.minutes)
         console.log('[availableDurationSlots] Returning admin-set slots for contractor:', slots)
         return slots
       }
     } else if (currentServiceObj) {
+      const customerSrv = getServiceDoc(currentServiceObj._id) || currentServiceObj
       // Customer / individual flow: Check if service has custom duration slots configured by admin
-      const serviceSlots = Array.isArray(currentServiceObj.durationPricing)
-        ? currentServiceObj.durationPricing.filter(p => p && p.isActive !== false && Number(p.price) > 0)
+      const serviceSlots = Array.isArray(customerSrv.durationPricing)
+        ? customerSrv.durationPricing.filter(p => p && p.isActive !== false && Number(p.price) > 0)
         : []
 
       if (serviceSlots.length > 0) {
@@ -518,7 +548,7 @@ export function IndividualBookingFlowPage() {
             minutes: slot.minutes,
             label: slot.label || `${slot.minutes} min`,
             tag: slot.tag || null,
-            price
+            ...withOffer(price, customerSrv, slot.minutes),
           }
         }).sort((a, b) => a.minutes - b.minutes)
         console.log('[availableDurationSlots] Returning admin-set slots for customer:', slots)
@@ -570,9 +600,12 @@ export function IndividualBookingFlowPage() {
         price = unitPrice * (draft.quantity || 1)
       }
 
+      const primaryFallbackSrv = isContractor
+        ? getServiceDoc(contractorList[0]?.serviceId)
+        : (getServiceDoc(currentServiceObj?._id) || currentServiceObj)
       return {
         ...slot,
-        price
+        ...withOffer(price, primaryFallbackSrv, slot.minutes),
       }
     })
   }, [globalDurationOptions, realUser, draft.contractorServices, draft.service, draft.serviceId, draft.categoryId, draft.quantity, availableServicesList, currentServiceObj])
@@ -833,32 +866,21 @@ export function IndividualBookingFlowPage() {
       return false
     }
 
-    const now = new Date()
-    const oneHourLater = new Date(now.getTime() + 60 * 60 * 1000)
-    const minH = String(oneHourLater.getHours()).padStart(2, '0')
-    const minM = String(oneHourLater.getMinutes()).padStart(2, '0')
-    const minIstStr = `${minH}:${minM}`
-
     if (draft.bookingType === 'scheduled') {
       if (!draft.serviceDate) {
         setFormError('Choose a date for scheduled booking.')
-        return false
-      }
-      if (draft.serviceDate < todayISODate()) {
-        setFormError('Date cannot be in the past.')
         return false
       }
       if (!draft.timeSlot) {
         setFormError('Pick a start time.')
         return false
       }
-      if (draft.serviceDate === todayISODate() && draft.timeSlot < minIstStr) {
-        let displayH = parseInt(minH, 10)
-        const ampm = displayH >= 12 ? 'PM' : 'AM'
-        if (displayH === 0) displayH = 12
-        else if (displayH > 12) displayH -= 12
-        const formattedMin = `${String(displayH).padStart(2, '0')}:${minM} ${ampm}`
-        setFormError(`Scheduled bookings must be at least 1 hour in advance (available from ${formattedMin} onwards). For immediate service, select Instant booking.`)
+      const { minTimestampMs, minDateStr, minTimeStr } = getMinScheduledDateTime()
+      const selectedDateTime = new Date(`${draft.serviceDate}T${draft.timeSlot}:00`)
+      if (Number.isNaN(selectedDateTime.getTime()) || draft.serviceDate < minDateStr || selectedDateTime.getTime() < minTimestampMs) {
+        const formattedMin = formatTime12(minTimeStr)
+        const dateNote = minDateStr !== todayISODate() ? ` on ${minDateStr}` : ''
+        setFormError(`Scheduled bookings must be at least 1 hour from current time (earliest: ${formattedMin}${dateNote}). For immediate service, select Instant booking.`)
         return false
       }
     }
@@ -2219,9 +2241,31 @@ export function IndividualBookingFlowPage() {
                             </span>
                           )}
                         </div>
-                        <span className="text-[11px] font-extrabold text-slate-900 mt-1">
-                          {slot.price > 0 ? `₹${slot.price.toLocaleString('en-IN')}` : '—'}
-                        </span>
+                        <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                          {slot.price > 0 ? (
+                            slot.discountedPrice != null && slot.discountedPrice < slot.price ? (
+                              <>
+                                <span className="text-[11px] font-extrabold text-slate-900">
+                                  ₹{slot.discountedPrice.toLocaleString('en-IN')}
+                                </span>
+                                <span className="text-[10px] font-semibold text-slate-400 line-through">
+                                  ₹{slot.price.toLocaleString('en-IN')}
+                                </span>
+                                {slot.discountLabel ? (
+                                  <span className="rounded-full bg-emerald-100 px-1.5 py-0.5 text-[9px] font-extrabold text-emerald-700">
+                                    {slot.discountLabel}
+                                  </span>
+                                ) : null}
+                              </>
+                            ) : (
+                              <span className="text-[11px] font-extrabold text-slate-900">
+                                ₹{slot.price.toLocaleString('en-IN')}
+                              </span>
+                            )
+                          ) : (
+                            <span className="text-[11px] font-extrabold text-slate-900">—</span>
+                          )}
+                        </div>
                       </button>
                     )
                   })}
@@ -2238,7 +2282,13 @@ export function IndividualBookingFlowPage() {
                   </div>
                 </div>
               </div>
-            ) : (
+            ) : (() => {
+              const minSlot = getMinScheduledDateTime()
+              const selectedDt = draft.serviceDate && draft.timeSlot ? new Date(`${draft.serviceDate}T${draft.timeSlot}:00`) : null
+              const isBelowOneHour = Boolean(
+                selectedDt && !Number.isNaN(selectedDt.getTime()) && selectedDt.getTime() < minSlot.minTimestampMs
+              )
+              return (
               <div className="space-y-3">
                 <motion.div>
                   <FieldLabel htmlFor="service-date">Date</FieldLabel>
@@ -2246,10 +2296,13 @@ export function IndividualBookingFlowPage() {
                     id="service-date"
                     name="serviceDate"
                     type="date"
-                    min={todayISODate()}
+                    min={minSlot.minDateStr}
                     max={maxISODate(5)}
                     value={draft.serviceDate || ''}
-                    onChange={(e) => syncDraft({ serviceDate: e.target.value })}
+                    onChange={(e) => {
+                      syncDraft({ serviceDate: e.target.value })
+                      setFormError('')
+                    }}
                     className="w-full rounded-xl border border-slate-200 px-4 py-3 text-sm font-semibold text-black"
                   />
                 </motion.div>
@@ -2260,9 +2313,17 @@ export function IndividualBookingFlowPage() {
                       id="scheduled-time"
                       name="timeSlot"
                       type="time"
+                      min={draft.serviceDate === minSlot.minDateStr ? minSlot.minTimeStr : undefined}
                       value={draft.timeSlot || ''}
-                      onChange={(e) => syncDraft({ timeSlot: e.target.value })}
-                      className="w-full rounded-xl border border-slate-200 px-4 py-3 text-sm font-semibold text-black outline-none focus:border-brand focus:ring-1"
+                      onChange={(e) => {
+                        syncDraft({ timeSlot: e.target.value })
+                        setFormError('')
+                      }}
+                      className={`w-full rounded-xl border px-4 py-3 text-sm font-semibold text-black outline-none focus:ring-1 ${
+                        isBelowOneHour
+                          ? 'border-rose-400 focus:border-rose-500 focus:ring-rose-200'
+                          : 'border-slate-200 focus:border-brand'
+                      }`}
                     />
                   </motion.div>
                   <motion.div>
@@ -2278,6 +2339,11 @@ export function IndividualBookingFlowPage() {
                     </div>
                   </motion.div>
                 </div>
+                <p className={`text-[11px] font-semibold ${isBelowOneHour ? 'text-rose-600' : 'text-slate-500'}`}>
+                  {isBelowOneHour
+                    ? `Select at least 1 hour after current time (earliest: ${formatTime12(minSlot.minTimeStr)}${minSlot.minDateStr !== todayISODate() ? ` on ${minSlot.minDateStr}` : ''}).`
+                    : `Earliest slot: ${formatTime12(minSlot.minTimeStr)}${minSlot.minDateStr !== todayISODate() ? ` (${minSlot.minDateStr})` : ' today'} (broadcast starts 1 hr before).`}
+                </p>
                 {draft.timeSlot && calculatedEndTime ? (
                   <div className="flex items-center gap-2 rounded-xl bg-blue-50/70 border border-blue-100 px-3 py-2 text-xs text-blue-900 font-medium">
                     <Clock className="h-3.5 w-3.5 text-brand shrink-0" />
@@ -2287,7 +2353,8 @@ export function IndividualBookingFlowPage() {
                   </div>
                 ) : null}
               </div>
-            )}
+              )
+            })()}
 
             {formError ? (
               <p className="flex items-start gap-2 rounded-xl bg-amber-50 px-3 py-2 text-xs text-amber-950">

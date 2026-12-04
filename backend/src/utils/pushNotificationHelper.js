@@ -23,11 +23,16 @@ function getMessagingClient() {
   return admin.messaging()
 }
 
-/** Removes tokens Firebase reported as dead so they are not retried on every send. */
+/** Removes tokens Firebase reported as dead or rejected by the push gateway (e.g. VAPID mismatch 403). */
 async function pruneDeadTokens(userId, tokens, responses) {
   const dead = []
   responses.forEach((r, i) => {
-    if (!r.success && DEAD_TOKEN_CODES.has(r.error?.code)) dead.push(tokens[i])
+    if (r.success) return
+    const code = r.error?.code
+    const msg = String(r.error?.message || '')
+    if (DEAD_TOKEN_CODES.has(code) || msg.includes('THIRD_PARTY_PERMISSION_DENIED')) {
+      dead.push(tokens[i])
+    }
   })
   if (dead.length === 0) return 0
   await User.updateOne({ _id: userId }, { $pull: { fcmTokens: { $in: dead }, fcmTokenMobile: { $in: dead }, fcmDevices: { token: { $in: dead } } } })
@@ -95,6 +100,11 @@ export async function sendNotificationToUser(userId, payload, includeMobile = tr
       return
     }
 
+    const frontendBaseUrl = String(process.env.FRONTEND_URL || process.env.PUBLIC_URL || '').trim().replace(/\/+$/, '')
+    const httpsLink = /^https:\/\//i.test(frontendBaseUrl)
+      ? `${frontendBaseUrl}${url.startsWith('/') ? url : `/${url}`}`
+      : null
+
     const isBroadcast = type === 'booking_received'
     const message = {
       notification: { title: payload.title, body: payload.body },
@@ -108,7 +118,10 @@ export async function sendNotificationToUser(userId, payload, includeMobile = tr
           sound: 'default',
           defaultSound: true,
           defaultVibrateTimings: true,
-          channelId: 'kaamexpert_default',
+          // Only set channelId if explicitly configured; otherwise FCM uses the app manifest default / fallback channel
+          ...(process.env.FIREBASE_ANDROID_CHANNEL_ID
+            ? { channelId: process.env.FIREBASE_ANDROID_CHANNEL_ID }
+            : {}),
         },
       },
       apns: {
@@ -129,7 +142,7 @@ export async function sendNotificationToUser(userId, payload, includeMobile = tr
           // Same tag per booking: a newer notification replaces the older one instead of stacking
           tag: String(payload.data?.bookingId || type || 'kaamexpert'),
         },
-        fcmOptions: { link: url },
+        ...(httpsLink ? { fcmOptions: { link: httpsLink } } : {}),
       },
       tokens: uniqueTokens,
     }
@@ -143,8 +156,11 @@ export async function sendNotificationToUser(userId, payload, includeMobile = tr
     response.results = (response.responses || []).map((r, i) => ({ token: uniqueTokens[i], ok: !!r.success, error: r.error?.code || null }))
     console.log(`Successfully sent: ${response.successCount} messages to user ${userId} (${type})`)
     if (response.failureCount > 0) {
+      const reasons = (response.responses || [])
+        .filter((r) => !r.success)
+        .map((r) => r.error?.code || r.error?.message || 'unknown')
       const removed = await pruneDeadTokens(userId, uniqueTokens, response.responses || [])
-      console.log(`Failed: ${response.failureCount} messages to user ${userId}; removed ${removed} dead token(s)`)
+      console.log(`Failed: ${response.failureCount} messages to user ${userId} (${reasons.join(', ')}); removed ${removed} dead token(s)`)
     }
     return response
   } catch (error) {

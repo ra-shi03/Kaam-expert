@@ -78,7 +78,24 @@ export function BroadcastPopup() {
     const register = (force) => registerFCMToken(force).catch((e) => console.warn('Push registration failed', e))
 
     if (Notification.permission === 'granted') {
-      if (!localStorage.getItem('fcm_token_web')) register(true)
+      const syncKey = userId ? `kaam_broadcast_push_synced_${userId}` : null
+      let syncedForUser = false
+      try {
+        syncedForUser = Boolean(syncKey && sessionStorage.getItem(syncKey) === '1')
+      } catch {
+        /* storage unavailable */
+      }
+      if (!localStorage.getItem('fcm_token_web') || !syncedForUser) {
+        register(true).then((tok) => {
+          if (tok && syncKey) {
+            try {
+              sessionStorage.setItem(syncKey, '1')
+            } catch {
+              /* storage unavailable */
+            }
+          }
+        })
+      }
       return undefined
     }
     if (Notification.permission === 'denied') return undefined
@@ -90,7 +107,7 @@ export function BroadcastPopup() {
     }
     events.forEach((e) => window.addEventListener(e, onGesture, { passive: true }))
     return () => events.forEach((e) => window.removeEventListener(e, onGesture))
-  }, [isWorkerOrContractor])
+  }, [isWorkerOrContractor, userId])
 
   // A push arrived while this tab was open but hidden: the service worker can't play audio, so ring here
   useEffect(() => {

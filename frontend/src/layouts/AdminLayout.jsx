@@ -17,6 +17,7 @@ import {
 } from 'lucide-react'
 import { useAuth } from '../hooks/useAuth.js'
 import { useNotifications } from '../hooks/useNotifications.js'
+import { registerFCMToken } from '../services/pushNotificationService.js'
 import { ADMIN_NAV_SECTIONS, getAdminTitle } from '../config/adminNavigation.js'
 import { appSpring } from '../components/app/appMotion.js'
 import { GlassPanel } from '../components/ui/GlassPanel.jsx'
@@ -33,6 +34,21 @@ export function AdminLayout() {
     limit: 20,
     enabled: Boolean(user),
   })
+
+  useEffect(() => {
+    if (!user || typeof Notification === 'undefined' || Notification.permission !== 'granted') return
+    const key = 'kaam_admin_push_synced_for'
+    const uid = String(user._id || user.id || '')
+    if (!uid) return
+    try {
+      if (sessionStorage.getItem(key) === uid) return
+    } catch { /* ignore */ }
+    registerFCMToken(true)
+      .then(() => {
+        try { sessionStorage.setItem(key, uid) } catch { /* ignore */ }
+      })
+      .catch(() => {})
+  }, [user])
 
   const [collapsed, setCollapsed] = useState(() => {
     try {

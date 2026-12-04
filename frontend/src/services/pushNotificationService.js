@@ -43,6 +43,34 @@ async function registerServiceWorker() {
   }
 }
 
+function urlBase64ToUint8Array(base64String) {
+  const padding = '='.repeat((4 - (base64String.length % 4)) % 4)
+  const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/')
+  const raw = atob(base64)
+  const out = new Uint8Array(raw.length)
+  for (let i = 0; i < raw.length; i += 1) out[i] = raw.charCodeAt(i)
+  return out
+}
+
+/** Unsubscribes any stale PushManager subscription whose applicationServerKey doesn't match the current VAPID key. */
+async function ensureMatchingPushSubscription(registration) {
+  if (!VAPID_KEY || !registration?.pushManager) return
+  try {
+    const existing = await registration.pushManager.getSubscription()
+    const existingKeyBuf = existing?.options?.applicationServerKey
+    if (!existing || !existingKeyBuf) return
+    const current = new Uint8Array(existingKeyBuf)
+    const expected = urlBase64ToUint8Array(VAPID_KEY)
+    const matches = current.length === expected.length && current.every((b, i) => b === expected[i])
+    if (!matches) {
+      await existing.unsubscribe()
+      localStorage.removeItem('fcm_token_web')
+    }
+  } catch {
+    /* ignore pushManager inspection failures */
+  }
+}
+
 // Get FCM token
 export async function getFCMToken() {
   if (!messaging) {
@@ -58,6 +86,8 @@ export async function getFCMToken() {
     } catch {
       /* ignore transient SW update checks */
     }
+
+    await ensureMatchingPushSubscription(registration)
 
     const token = await getToken(messaging, {
       vapidKey: VAPID_KEY || undefined,
@@ -159,14 +189,13 @@ export async function showForegroundNotification(payload, isBroadcast = false) {
   }
 }
 
-// Setup foreground notification handler
+// Setup foreground notification handler (returns unsubscribe function for React cleanup)
 export function setupForegroundNotificationHandler(handler) {
-  if (!messaging) return;
-  onMessage(messaging, (payload) => {
+  if (!messaging) return undefined;
+  return onMessage(messaging, (payload) => {
     console.log('Foreground message received:', payload);
     const isBroadcast = payload?.data?.type === 'booking_received'
-    // Job offers ring /broadcast.mp3 from the broadcast popup itself; everything else gets the chime
-    if (!isBroadcast) playNotificationSound();
+    playNotificationSound({ urgent: isBroadcast });
 
     showForegroundNotification(payload, isBroadcast)
 

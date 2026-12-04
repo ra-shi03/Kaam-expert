@@ -32,27 +32,39 @@ messaging.onBackgroundMessage((payload) => {
   };
 
   self.registration.showNotification(notificationTitle, notificationOptions);
+});
 
-  // A tab may be open but in the background: let it ring /broadcast.mp3 (service workers can't play audio)
-  if (data.type === 'booking_received') {
-    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((windows) => {
-      windows.forEach((client) => client.postMessage({ type: 'PLAY_BROADCAST_SOUND', bookingId: data.bookingId }));
-    });
+// Fires for ALL background WebPush payloads (including when FCM auto-displays `notification` and skips onBackgroundMessage)
+self.addEventListener('push', (event) => {
+  try {
+    const raw = event.data ? event.data.json() : null;
+    const data = raw?.data || {};
+    if (data.type === 'booking_received') {
+      event.waitUntil(
+        self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((windows) => {
+          windows.forEach((client) => client.postMessage({ type: 'PLAY_BROADCAST_SOUND', bookingId: data.bookingId }));
+        })
+      );
+    }
+  } catch {
+    /* non-JSON push payload */
   }
 });
 
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
-  const target = event.notification.data?.url || '/app';
+  const rawData = event.notification.data?.FCM_MSG?.data || event.notification.data || {};
+  const rawTarget = rawData.url || event.notification.data?.FCM_MSG?.fcmOptions?.link || '/app';
+  const targetUrl = new URL(rawTarget, self.location.origin).href;
   event.waitUntil(
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((windows) => {
       for (const client of windows) {
         if ('focus' in client) {
-          if ('navigate' in client && target) client.navigate(target).catch(() => {});
+          if ('navigate' in client && targetUrl) client.navigate(targetUrl).catch(() => {});
           return client.focus();
         }
       }
-      return self.clients.openWindow(target);
+      return self.clients.openWindow(targetUrl);
     })
   );
 });

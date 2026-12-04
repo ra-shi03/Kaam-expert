@@ -29,6 +29,11 @@ export function useAuth() {
   }, [])
 
   const logout = useCallback(async () => {
+    // Capture auth & FCM tokens before clearing local Redux session so cleanup endpoints still authenticate
+    const activeAuthToken = token
+    const fcmToken = localStorage.getItem('fcm_token_web')
+    if (fcmToken) localStorage.removeItem('fcm_token_web')
+
     // 1. Immediately clear local session state so routes update synchronously
     clearBootRole()
     setBootRoleState(null)
@@ -39,31 +44,30 @@ export function useAuth() {
       // Ignore if store is not ready
     }
 
-    // 2. Perform backend cleanup asynchronously in the background
+    // 2. Perform backend cleanup asynchronously with the captured token
+    const authHeaders = activeAuthToken ? { Authorization: `Bearer ${activeAuthToken}` } : {}
     try {
-      const fcmToken = localStorage.getItem('fcm_token_web')
-      if (fcmToken) {
+      if (fcmToken && activeAuthToken) {
         await apiRequest('/fcm-tokens/remove', {
           method: 'DELETE',
           body: { token: fcmToken, platform: 'web' },
+          headers: authHeaders,
         })
-        localStorage.removeItem('fcm_token_web')
       }
-      await apiRequest('/auth/logout', { method: 'POST' })
+      await apiRequest('/auth/logout', { method: 'POST', headers: authHeaders })
     } catch (e) {
       // Ignore network errors on logout
     }
-  }, [dispatch])
+  }, [dispatch, token])
 
   const applySession = useCallback(
     (accessToken, nextUser) => {
       clearBootRole()
       setBootRoleState(null)
       dispatch(setCredentials({ accessToken, user: nextUser }))
-      
-      // We delay it slightly to ensure Redux state is updated first, 
-      // since registerFCMToken checks the store for auth token.
-      setTimeout(() => registerFCMToken(true).catch(console.error), 500)
+
+      // Register / refresh FCM token after Redux auth state updates
+      setTimeout(() => registerFCMToken(true).catch(() => {}), 500)
     },
     [dispatch],
   )

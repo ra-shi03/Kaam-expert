@@ -8,6 +8,7 @@ import { Wallet } from '../models/Wallet.js'
 import { notifyBookingAccepted, notifyBookingFailed, notifyBookingAssigned } from '../services/notificationService.js'
 import {
   checkCashJobEligibility,
+  computeOnlineAssignmentShare,
   getCashWalletSettings,
   perLabourCashCut,
   refundBookingWalletUsage,
@@ -214,10 +215,11 @@ export const acceptBroadcast = asyncHandler(async (req, res) => {
     const svcDoc = await LabourService.findById(assignedServiceId).lean()
     assignedServiceName = svcDoc?.name || ''
 
-    // Labour share = slotPrice or (price × hours) × 90% (platform takes 10%)
+    // Compute net worker share from booking.laborShare proportionally (fallback to 90% if unavailable)
     const bookingHours = booking.duration || booking.hours || 1
     const baseShare = chosenService.slotPrice || Math.round(assignedPricePerHour * bookingHours)
-    assignedLabourShare = Math.round(baseShare * 0.90)
+    const computedShare = computeOnlineAssignmentShare(booking, { serviceId: assignedServiceId })
+    assignedLabourShare = computedShare > 0 ? computedShare : Math.round(baseShare * 0.90)
   } else {
     // Simple single-service booking
     const bookingHours = booking.duration || booking.hours || 1
@@ -447,7 +449,7 @@ export const getPendingBroadcasts = asyncHandler(async (req, res) => {
   const bookings = await Booking.find({
     _id: { $in: bookingIds },
     status: 'BROADCASTING',
-  }).select('_id type scheduledAt createdAt').lean()
+  }).select('_id type scheduledAt createdAt duration hours quantity laborShare basePrice paymentMethod contractorInfo assignments').lean()
 
   const liveById = {}
   bookings.forEach((b) => {
@@ -471,11 +473,31 @@ export const getPendingBroadcasts = asyncHandler(async (req, res) => {
       const isInstant = (l.payload?.type || booking.type) !== 'SCHEDULED'
       const elapsedMs = booking.createdAt ? Math.max(0, Date.now() - new Date(booking.createdAt).getTime()) : 0
       const remainingMs = isInstant ? Math.max(5000, baseTimeoutMs - elapsedMs) : baseTimeoutMs
+      const storedPayload = l.payload || {}
+      let refreshedServices = storedPayload.services
+      let refreshedEarnings = storedPayload.estimatedEarnings
+      if (booking.contractorInfo?.services?.length > 0 && Array.isArray(storedPayload.services)) {
+        refreshedServices = storedPayload.services.map((s) => {
+          const share = computeOnlineAssignmentShare(booking, { serviceId: s.serviceId })
+          return share > 0 ? { ...s, estimatedEarnings: share } : s
+        })
+        const best = refreshedServices.reduce((max, s) => Math.max(max, Number(s.estimatedEarnings) || 0), 0)
+        if (best > 0) refreshedEarnings = best
+      } else if (booking.laborShare > 0) {
+        refreshedEarnings = Math.round(booking.laborShare)
+      }
       return {
-        ...(l.payload || {}),
+        ...storedPayload,
+        ...(refreshedServices ? { services: refreshedServices } : {}),
+        estimatedEarnings: refreshedEarnings,
+        laborShare: refreshedEarnings,
+        paymentMethod: storedPayload.paymentMethod || booking.paymentMethod,
+        cashPlatformFee:
+          storedPayload.cashPlatformFee ??
+          ((storedPayload.paymentMethod || booking.paymentMethod) === 'CASH' ? perLabourCashCut(booking) : 0),
         bookingId: l.bookingId,
-        type: l.payload?.type || booking.type,
-        scheduledAt: l.payload?.scheduledAt || booking.scheduledAt,
+        type: storedPayload.type || booking.type,
+        scheduledAt: storedPayload.scheduledAt || booking.scheduledAt,
         timeoutMs: remainingMs,
       }
     })

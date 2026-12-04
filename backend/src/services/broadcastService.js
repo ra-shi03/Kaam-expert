@@ -12,7 +12,7 @@ import { notifyBookingAccepted, notifyBookingFailed } from './notificationServic
 import { emitToAdmins, emitToUser, getIo } from '../socket.js'
 import { LabourService } from '../models/LabourService.js'
 import { Wallet } from '../models/Wallet.js'
-import { getCashWalletSettings, perLabourCashCut, refundBookingWalletUsage, summarizeWallet } from './walletService.js'
+import { computeOnlineAssignmentShare, getCashWalletSettings, perLabourCashCut, refundBookingWalletUsage, summarizeWallet } from './walletService.js'
 import { formatTime12, calculateEndTime } from '../utils/dateHelper.js'
 
 // Track active broadcast timeouts (shared with cron for orphan recovery)
@@ -86,16 +86,29 @@ export async function startBroadcastCycle(bookingId) {
   const bufferLatDiff = latDiff * 1.2
   const bufferLngDiff = lngDiff * 1.2
 
-  // EXCLUDE labourers who are already busy with an active job
+  // EXCLUDE labourers who are actively on-site / travelling on an ongoing job (do not block workers who only accepted a future scheduled job)
   const busyBookings = await Booking.find({
-    status: { $in: ['ACCEPTED', 'ASSIGNED', 'EN_ROUTE', 'STARTED'] },
-    acceptedLabourId: { $exists: true, $ne: null }
-  }).select('acceptedLabourId').lean()
-  const busyLabourIds = busyBookings.map(b => b.acceptedLabourId)
+    $or: [
+      { status: { $in: ['EN_ROUTE', 'STARTED'] } },
+      { 'assignments.status': { $in: ['EN_ROUTE', 'STARTED'] } },
+    ],
+  }).select('acceptedLabourId assignments').lean()
+  const busyLabourIdSet = new Set()
+  for (const b of busyBookings) {
+    if (b.acceptedLabourId && (!b.assignments || b.assignments.length === 0)) {
+      busyLabourIdSet.add(String(b.acceptedLabourId))
+    }
+    for (const a of (b.assignments || [])) {
+      if ((a.status === 'EN_ROUTE' || a.status === 'STARTED') && a.labourId) {
+        busyLabourIdSet.add(String(a.labourId))
+      }
+    }
+  }
+  const busyLabourIds = [...busyLabourIdSet]
 
   const andClauses = [
-    // skip labourers busy on another job, and anyone who already rejected this booking (re-broadcast)
-    { _id: { $nin: [...busyLabourIds, ...(booking.rejectedBy || [])] } },
+    // skip labourers busy on another active job, anyone who already rejected, and anyone who already accepted a slot on this booking
+    { _id: { $nin: [...busyLabourIds, ...(booking.rejectedBy || []), ...(booking.acceptedLabourIds || [])] } },
     { role: { $in: ['labour', 'contractor'] } },
     { 'labourProfile.availabilityStatus': { $nin: ['busy', 'offline'] } },
   ]
@@ -125,7 +138,11 @@ export async function startBroadcastCycle(bookingId) {
   // Service / Subcategory skill filter:
   if (booking.contractorInfo && booking.contractorInfo.services && booking.contractorInfo.services.length > 0) {
     const requestedServiceIds = booking.contractorInfo.services.map(s => s.serviceId)
-    andClauses.push({ 'labourProfile.serviceIds': { $in: requestedServiceIds } })
+    andClauses.push(
+      booking.subcategoryId
+        ? { $or: [{ 'labourProfile.serviceIds': { $in: requestedServiceIds } }, { 'labourProfile.subcategoryIds': booking.subcategoryId }] }
+        : { 'labourProfile.serviceIds': { $in: requestedServiceIds } }
+    )
   } else if (booking.serviceId && booking.subcategoryId) {
     andClauses.push({
       $or: [
@@ -451,45 +468,34 @@ export async function startBroadcastCycle(bookingId) {
               : '1 Hour'))
 
     if (hasContractorServices) {
+      const toServiceOffer = (s) => {
+        const sId = String(s.serviceId)
+        const unitSlotPrice = s.slotPrice || Math.round((s.price || 0) * bookingHours)
+        const computedShare = computeOnlineAssignmentShare(booking, { serviceId: s.serviceId })
+        const labourShare = computedShare > 0 ? computedShare : Math.round(unitSlotPrice * 0.90)
+        return {
+          serviceId: sId,
+          name: serviceNameMap[sId] || 'Service',
+          pricePerHour: s.price || 0,
+          slotPrice: unitSlotPrice,
+          estimatedEarnings: labourShare,
+          openSlots: openSlotsMap[sId] || 0,
+        }
+      }
+
       // Find open services that match this labourer's skills
       const matchingOpenServices = booking.contractorInfo.services
-        .filter(s => {
-          const isOpen = openSlotsMap[String(s.serviceId)] > 0
-          const hasSkill = laborServiceIds.includes(String(s.serviceId))
-          return isOpen && hasSkill
-        })
-        .map(s => {
-          const sId = String(s.serviceId)
-          const unitSlotPrice = s.slotPrice || Math.round((s.price || 0) * bookingHours)
-          const labourShare = Math.round(unitSlotPrice * 0.90)
-          return {
-            serviceId: sId,
-            name: serviceNameMap[sId] || 'Service',
-            pricePerHour: s.price || 0,
-            slotPrice: unitSlotPrice,
-            estimatedEarnings: labourShare,
-            openSlots: openSlotsMap[sId] || 0
-          }
-        })
+        .filter(s => openSlotsMap[String(s.serviceId)] > 0 && laborServiceIds.includes(String(s.serviceId)))
+        .map(toServiceOffer)
 
-      // Fall back to all open services if no skill match
+      // Fall back to all open services if no skill match (e.g. matched via subcategoryId)
       const servicesPayload = matchingOpenServices.length > 0
         ? matchingOpenServices
         : booking.contractorInfo.services
             .filter(s => openSlotsMap[String(s.serviceId)] > 0)
-            .map(s => {
-              const sId = String(s.serviceId)
-              const unitSlotPrice = s.slotPrice || Math.round((s.price || 0) * bookingHours)
-              const labourShare = Math.round(unitSlotPrice * 0.90)
-              return {
-                serviceId: sId,
-                name: serviceNameMap[sId] || 'Service',
-                pricePerHour: s.price || 0,
-                slotPrice: unitSlotPrice,
-                estimatedEarnings: labourShare,
-                openSlots: openSlotsMap[sId] || 0
-              }
-            })
+            .map(toServiceOffer)
+
+      if (servicesPayload.length === 0) continue
 
       // Show highest earning as the headline earnings figure
       const bestEarning = servicesPayload.reduce((max, s) => Math.max(max, s.estimatedEarnings), 0)
@@ -518,6 +524,8 @@ export async function startBroadcastCycle(bookingId) {
         approximateDistance: labor.approximateDistance,
         estimatedEarnings: bestEarning,
         laborShare: bestEarning,
+        paymentMethod: booking.paymentMethod,
+        cashPlatformFee: booking.paymentMethod === 'CASH' ? perLabourCashCut(booking) : 0,
         timeoutMs: timeoutMs
       }
 
@@ -538,11 +546,10 @@ export async function startBroadcastCycle(bookingId) {
         console.error(`[BROADCAST] Failed to save BroadcastLog for booking=${booking._id} labor=${labor._id}:`, err.message)
       }
 
-
       sendNotificationToUser(labor._id, {
         title: 'New Job Offer!',
         body: `New ${servicesPayload.length === 1 ? servicesPayload[0].name : 'Multiple Services'} job available near you. Estimated earnings: ₹${bestEarning}`,
-        data: { type: 'booking_received', bookingId: String(booking._id) }
+        data: { type: 'booking_received', bookingId: String(booking._id), url: '/app/jobs' }
       })
     } else {
       // Single-service booking
@@ -597,7 +604,7 @@ export async function startBroadcastCycle(bookingId) {
       sendNotificationToUser(labor._id, {
         title: 'New Job Offer!',
         body: `New ${singleServiceName} job available near you. Estimated earnings: ₹${singleShare}`,
-        data: { type: 'booking_received', bookingId: String(booking._id) }
+        data: { type: 'booking_received', bookingId: String(booking._id), url: '/app/jobs' }
       })
     }
 
