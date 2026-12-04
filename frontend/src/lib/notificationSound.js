@@ -9,6 +9,7 @@ const MIN_GAP_MS = 1200
 
 let ctx = null
 let lastPlayedAt = 0
+let userInteracted = false
 
 function getContext() {
   if (typeof window === 'undefined') return null
@@ -34,29 +35,38 @@ export function setNotificationSoundEnabled(enabled) {
   }
 }
 
-/** Browsers only allow audio after a user gesture; resume the context on the first one. */
+/** Browsers only allow audio/vibration after a user gesture; unlock both on first interaction. */
 export function installNotificationSoundUnlock() {
   if (typeof window === 'undefined') return
   const unlock = () => {
+    userInteracted = true
     const c = getContext()
     if (c?.state === 'suspended') c.resume().catch(() => {})
-    if (c?.state === 'running') {
+    if (!c || c.state === 'running') {
       ;['pointerdown', 'keydown', 'touchstart'].forEach((e) => window.removeEventListener(e, unlock))
     }
   }
   ;['pointerdown', 'keydown', 'touchstart'].forEach((e) => window.addEventListener(e, unlock, { passive: true }))
 }
 
-/* ---------- Broadcast (new job offer): sound removed, vibration only ---------- */
-
-/** Job-offer popup no longer plays any sound; it only vibrates (where supported). */
-export function startBroadcastSound() {
-  if (!isNotificationSoundEnabled()) return
+function tryVibrate(pattern) {
   try {
-    navigator.vibrate?.([250, 120, 250, 120, 250])
+    const canVibrate =
+      typeof navigator !== 'undefined' &&
+      typeof navigator.vibrate === 'function' &&
+      (navigator.userActivation ? navigator.userActivation.hasBeenActive : userInteracted)
+    if (canVibrate) navigator.vibrate(pattern)
   } catch {
     /* vibration unsupported */
   }
+}
+
+/* ---------- Broadcast (new job offer): urgent chime + vibration ---------- */
+
+/** Plays a single urgent 3-note chime + vibration when a new job offer opens. */
+export function startBroadcastSound() {
+  if (!isNotificationSoundEnabled()) return
+  playNotificationSound({ urgent: true })
 }
 
 /** No-op: broadcast sound removed. */
@@ -85,11 +95,7 @@ export function playNotificationSound({ urgent = false } = {}) {
   if (now - lastPlayedAt < MIN_GAP_MS) return
   lastPlayedAt = now
 
-  try {
-    navigator.vibrate?.(urgent ? [250, 120, 250, 120, 250] : [200, 100, 200])
-  } catch {
-    /* vibration unsupported */
-  }
+  tryVibrate(urgent ? [250, 120, 250, 120, 250] : [200, 100, 200])
 
   const c = getContext()
   if (!c) return

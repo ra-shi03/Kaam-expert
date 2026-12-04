@@ -72,3 +72,32 @@ export function getLabourBookingShare(booking, userId) {
 
   return share
 }
+
+/**
+ * Returns the status for THIS specific worker on a booking (their assignment status on
+ * multi-labour/contractor bookings, or the top-level booking status for single-worker jobs).
+ */
+export function getWorkerBookingStatus(booking, userId) {
+  if (!booking) return 'CREATED'
+  const uIdStr = String(typeof userId === 'object' && userId?._id ? userId._id : (userId || ''))
+  if (Array.isArray(booking.assignments) && booking.assignments.length > 0 && uIdStr) {
+    const mine = booking.assignments.find((a) => {
+      const aId = typeof a.labourId === 'object' ? a.labourId?._id : a.labourId
+      return String(aId || '') === uIdStr
+    })
+    if (mine?.status) return String(mine.status).toUpperCase()
+  }
+  return String(booking.status || 'CREATED').toUpperCase()
+}
+
+/**
+ * True only after THIS worker's work is COMPLETED AND the booking has been PAID.
+ * Prevents uncompleted or unpaid jobs from inflating wallet/monthly earnings early.
+ */
+export function isBookingCompletedForWorker(booking, userId) {
+  if (!booking || String(booking.paymentStatus || '').toUpperCase() !== 'PAID') return false
+  if (Array.isArray(booking.assignments) && booking.assignments.length > 0) {
+    return getWorkerBookingStatus(booking, userId) === 'COMPLETED' || String(booking.status || '').toUpperCase() === 'COMPLETED'
+  }
+  return String(booking.status || '').toUpperCase() === 'COMPLETED'
+}

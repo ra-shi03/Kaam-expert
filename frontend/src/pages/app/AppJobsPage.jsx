@@ -21,6 +21,8 @@ import {
 import { bookingsApi } from '../../api/bookingsApi.js'
 import { broadcastsApi } from '../../api/broadcastsApi.js'
 import { B2cBookingCard } from '../../components/app/B2cBookingCard.jsx'
+import { getWorkerBookingStatus } from '../../lib/bookingLabourShare.js'
+import { useSocket } from '../../context/SocketContext.jsx'
 import {
   bucketsFromAssignments,
   loadJobDemoState,
@@ -42,6 +44,7 @@ export function AppJobsPage() {
   const [localDemo, setLocalDemo] = useState(() => loadJobDemoState())
   const [b2cBookings, setB2cBookings] = useState([])
   const { liveOffers, removeOfferLocal } = useLabourSocket()
+  const socket = useSocket()
 
   const refreshB2cBookings = useCallback(() => {
     bookingsApi.getMyBookings().then(res => {
@@ -52,6 +55,17 @@ export function AppJobsPage() {
   useEffect(() => {
     refreshB2cBookings()
   }, [refreshB2cBookings])
+
+  useEffect(() => {
+    if (!socket) return undefined
+    const onBookingEvent = () => refreshB2cBookings()
+    socket.on('BOOKING_STATUS_UPDATE', onBookingEvent)
+    socket.on('BOOKING_ACCEPTED', onBookingEvent)
+    return () => {
+      socket.off('BOOKING_STATUS_UPDATE', onBookingEvent)
+      socket.off('BOOKING_ACCEPTED', onBookingEvent)
+    }
+  }, [socket, refreshB2cBookings])
 
   const { data: apiData, refetch } = useGetLabourAssignmentsQuery()
   const [respondAssignment] = useRespondAssignmentMutation()
@@ -101,9 +115,9 @@ export function AppJobsPage() {
     return adminCount + b2cCount
   }, [demo.history, b2cBookings])
 
-  const b2cOffers = useMemo(() => b2cBookings.filter(b => b.status === 'CREATED' || b.status === 'BROADCASTING'), [b2cBookings])
-  const b2cActive = useMemo(() => b2cBookings.filter(b => b.status === 'ACCEPTED' || b.status === 'EN_ROUTE' || b.status === 'STARTED' || b.status === 'ASSIGNED'), [b2cBookings])
-  const b2cHistory = useMemo(() => b2cBookings.filter(b => b.status === 'COMPLETED' || b.status === 'CANCELLED'), [b2cBookings])
+  const b2cOffers = useMemo(() => b2cBookings.filter(b => ['CREATED', 'BROADCASTING'].includes(getWorkerBookingStatus(b, user?._id))), [b2cBookings, user?._id])
+  const b2cActive = useMemo(() => b2cBookings.filter(b => ['ACCEPTED', 'EN_ROUTE', 'STARTED', 'ASSIGNED'].includes(getWorkerBookingStatus(b, user?._id))), [b2cBookings, user?._id])
+  const b2cHistory = useMemo(() => b2cBookings.filter(b => ['COMPLETED', 'CANCELLED'].includes(getWorkerBookingStatus(b, user?._id))), [b2cBookings, user?._id])
 
   const b2cOfferIds = new Set(b2cOffers.map((b) => String(b._id)))
   const pendingBroadcastOffers = useMemo(

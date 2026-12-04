@@ -65,7 +65,7 @@ import { initializePushNotifications, setupForegroundNotificationHandler } from 
 function App() {
   useEffect(() => {
     initializePushNotifications();
-    setupForegroundNotificationHandler((payload) => {
+    const unsubscribe = setupForegroundNotificationHandler((payload) => {
       if (payload?.data?.type === 'booking_received') {
         window.dispatchEvent(
           new CustomEvent('kaam-refresh-broadcasts', {
@@ -73,12 +73,13 @@ function App() {
           }),
         )
       }
-      if (payload?.notification && payload?.data?.type !== 'booking_received') {
+      if (payload?.notification) {
         window.dispatchEvent(
           new CustomEvent('kaam-live-notification', {
             detail: {
               _id: payload?.data?.notificationId || null,
               type: payload?.data?.type || 'general',
+              data: payload?.data || {},
               title: payload.notification.title,
               body: payload.notification.body || '',
               url: payload?.data?.url || payload?.data?.link || '/app',
@@ -87,6 +88,9 @@ function App() {
         )
       }
     });
+    return () => {
+      if (typeof unsubscribe === 'function') unsubscribe()
+    }
   }, []);
 
   return (

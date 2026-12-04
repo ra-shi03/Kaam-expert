@@ -5,7 +5,7 @@ import { Calendar, CreditCard, MapPin, User, Loader2, Plus, Clock, CheckCircle, 
 import { GlassPanel } from '../ui/GlassPanel.jsx'
 import { BookingInvoiceModal } from './BookingInvoiceModal.jsx'
 import { bookingsApi } from '../../api/bookingsApi.js'
-import { getLabourBookingShare } from '../../lib/bookingLabourShare.js'
+import { getLabourBookingShare, getWorkerBookingStatus } from '../../lib/bookingLabourShare.js'
 import { calculateEndTime, formatTime12 } from '../../lib/bookingTimeUtils.js'
 
 const STATUS_STYLES = {
@@ -21,7 +21,9 @@ const STATUS_STYLES = {
 export function B2cBookingCard({ booking, isLabour }) {
   const navigate = useNavigate()
   const authUser = useSelector((state) => state.auth.user)
-  const status = (booking.status || 'CREATED').toUpperCase()
+  const status = isLabour
+    ? getWorkerBookingStatus(booking, authUser?._id)
+    : (booking.status || 'CREATED').toUpperCase()
   const isPaid = (booking.paymentStatus || '').toUpperCase() === 'PAID'
   
   let displayStatus = status

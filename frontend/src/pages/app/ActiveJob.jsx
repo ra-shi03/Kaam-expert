@@ -25,6 +25,7 @@ import { AppStackScreenHeader } from '../../components/app/AppStackScreenHeader.
 import { GlassPanel } from '../../components/ui/GlassPanel.jsx'
 import { uploadMedia, assetUrlFromUpload } from '../../api/uploadApi.js'
 import { UPLOAD_FOLDERS } from '../../constants/uploadFolders.js'
+import { getWorkerBookingStatus } from '../../lib/bookingLabourShare.js'
 
 function formatCountdown(ms) {
   if (ms <= 0) return '00:00:00'
@@ -71,6 +72,10 @@ export function ActiveJob() {
   const markerInstance = useRef(null)
 
   const [booking, setBooking] = useState(null)
+  const bookingRef = useRef(null)
+  useEffect(() => {
+    bookingRef.current = booking
+  }, [booking])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [updating, setUpdating] = useState(false)
@@ -113,28 +118,51 @@ export function ActiveJob() {
     if (!socket || !bookingId) return
 
     const handleStatusUpdate = (data) => {
-      if (data.bookingId === bookingId) {
-        setBooking((prev) => {
-          if (!prev) return prev
-          const newBooking = { ...prev, status: data.status, paymentStatus: data.paymentStatus || prev.paymentStatus }
-          if (data.status === 'STARTED' && !newBooking.startedAt) {
-            newBooking.startedAt = new Date().toISOString()
-          }
-          if (newBooking.assignments && newBooking.assignments.length > 0 && user) {
-            const myIdx = newBooking.assignments.findIndex(a => {
-              const aId = typeof a.labourId === 'object' ? a.labourId._id : a.labourId
-              return String(aId) === String(user._id)
-            })
-            if (myIdx !== -1) {
-              newBooking.assignments[myIdx].status = data.status
-              if (data.status === 'STARTED' && !newBooking.assignments[myIdx].startedAt) {
-                newBooking.assignments[myIdx].startedAt = new Date().toISOString()
-              }
+      if (String(data.bookingId) !== String(bookingId)) return
+
+      const myUserId = String(user?._id || '')
+      const hasTargetLabour = Boolean(data.labourId)
+      const isSingleBooking = !bookingRef.current?.assignments?.length
+
+      // Multi-labour booking with no target labour (legacy/generic emit): refetch clean state instead of guessing
+      if (!hasTargetLabour && !isSingleBooking && data.status && !data.paymentStatus) {
+        bookingsApi.getBookingStatus(bookingId).then((res) => {
+          if (res.data?.booking) setBooking(res.data.booking)
+        }).catch(() => {})
+        return
+      }
+
+      setBooking((prev) => {
+        if (!prev) return prev
+        const nextBookingStatus = data.bookingStatus || (prev.assignments?.length ? prev.status : data.status) || prev.status
+        const nextPaymentStatus = data.paymentStatus || prev.paymentStatus
+        let nextAssignments = prev.assignments
+
+        if (Array.isArray(prev.assignments) && prev.assignments.length > 0) {
+          const targetId = String(data.labourId || '')
+          nextAssignments = prev.assignments.map((a) => {
+            const aId = String(typeof a.labourId === 'object' ? a.labourId?._id : a.labourId || '')
+            if (!targetId || aId !== targetId) return a
+            const nextSt = data.assignmentStatus || data.status || a.status
+            return {
+              ...a,
+              status: nextSt,
+              ...(nextSt === 'STARTED' && !a.startedAt ? { startedAt: new Date().toISOString() } : {}),
             }
-          }
-          return newBooking
-        })
-        if (data.paymentStatus === 'PAID') {
+          })
+        }
+
+        return {
+          ...prev,
+          status: nextBookingStatus,
+          paymentStatus: nextPaymentStatus,
+          ...(isSingleBooking && data.status === 'STARTED' && !prev.startedAt ? { startedAt: new Date().toISOString() } : {}),
+          assignments: nextAssignments,
+        }
+      })
+
+      if (data.paymentStatus === 'PAID') {
+        if (!data.labourId || String(data.labourId) === myUserId) {
           setShowPaymentWaiting(true)
         }
       }
@@ -142,7 +170,7 @@ export function ActiveJob() {
 
     socket.on('BOOKING_STATUS_UPDATE', handleStatusUpdate)
     return () => { socket.off('BOOKING_STATUS_UPDATE', handleStatusUpdate) }
-  }, [socket, bookingId])
+  }, [socket, bookingId, user?._id])
 
   const handleStatusUpdate = useCallback(async (nextStatus, requireOtp = false, bypassCashCheck = false) => {
     if (requireOtp && !otp) {
@@ -171,23 +199,30 @@ export function ActiveJob() {
       setJobImage(null)
       setBooking((prev) => {
         if (!prev) return prev
-        const newBooking = { ...prev, status: nextStatus }
-        if (nextStatus === 'STARTED' && !newBooking.startedAt) {
-          newBooking.startedAt = res.data?.booking?.startedAt || new Date().toISOString()
-        }
-        if (newBooking.assignments && newBooking.assignments.length > 0 && user) {
-          const myIdx = newBooking.assignments.findIndex(a => {
+        const serverBooking = res.data?.booking
+        const nextTopStatus = serverBooking?.status || (prev.assignments?.length ? prev.status : nextStatus)
+        let nextAssignments = prev.assignments
+        if (Array.isArray(prev.assignments) && prev.assignments.length > 0 && user) {
+          nextAssignments = prev.assignments.map((a, idx) => {
             const aId = typeof a.labourId === 'object' ? a.labourId._id : a.labourId
-            return String(aId) === String(user._id)
-          })
-          if (myIdx !== -1) {
-            newBooking.assignments[myIdx].status = nextStatus
-            if (nextStatus === 'STARTED' && !newBooking.assignments[myIdx].startedAt) {
-              newBooking.assignments[myIdx].startedAt = res.data?.booking?.assignments?.[myIdx]?.startedAt || new Date().toISOString()
+            if (String(aId) !== String(user._id)) return a
+            return {
+              ...a,
+              status: nextStatus,
+              ...(nextStatus === 'STARTED' && !a.startedAt
+                ? { startedAt: serverBooking?.assignments?.[idx]?.startedAt || new Date().toISOString() }
+                : {}),
             }
-          }
+          })
         }
-        return newBooking
+        return {
+          ...prev,
+          status: nextTopStatus,
+          ...(nextStatus === 'STARTED' && !prev.startedAt && !prev.assignments?.length
+            ? { startedAt: serverBooking?.startedAt || new Date().toISOString() }
+            : {}),
+          assignments: nextAssignments,
+        }
       })
     } catch (err) {
       setUpdateError(err instanceof ApiError ? err.message : 'Failed to update status')
@@ -211,9 +246,10 @@ export function ActiveJob() {
     }
   }
 
-  // Track location if EN_ROUTE
+  // Track location if THIS worker is EN_ROUTE
   useEffect(() => {
-    if (!socket || !booking || booking.status !== 'EN_ROUTE') return
+    const workerStatus = getWorkerBookingStatus(booking, user?._id)
+    if (!socket || !booking || workerStatus !== 'EN_ROUTE') return
 
     let watchId
     if ('geolocation' in navigator) {
@@ -236,7 +272,7 @@ export function ActiveJob() {
     return () => {
       if (watchId !== undefined) navigator.geolocation.clearWatch(watchId)
     }
-  }, [socket, booking])
+  }, [socket, booking, user?._id])
 
   const handleCancel = useCallback(async () => {
     const confirmed = window.confirm(

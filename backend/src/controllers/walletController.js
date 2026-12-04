@@ -90,7 +90,11 @@ export const getEarningsSummary = asyncHandler(async (req, res) => {
       { 'assignments.labourId': userId },
       { acceptedLabourIds: userId }
     ],
-    status: { $in: ['COMPLETED', 'ACCEPTED', 'ASSIGNED', 'STARTED'] }
+    paymentStatus: 'PAID',
+    $or: [
+      { status: 'COMPLETED' },
+      { assignments: { $elemMatch: { labourId: userId, status: 'COMPLETED' } } },
+    ],
   })
     .populate('assignments.labourId', 'serviceIds labourProfile')
     .populate('contractorInfo.services.serviceId')
@@ -108,6 +112,15 @@ export const getEarningsSummary = asyncHandler(async (req, res) => {
   const bonusPaise = Math.round(((ledgerTotals.BONUS || 0) - (ledgerTotals.BONUS_REVERSAL || 0)) * 100)
 
   completedBookings.forEach(b => {
+    if (b.paymentStatus !== 'PAID') return
+    if (b.assignments && b.assignments.length > 0) {
+      const myAssignment = b.assignments.find(
+        (a) => String(a.labourId?._id || a.labourId || '') === String(userId),
+      )
+      if (b.status !== 'COMPLETED' && myAssignment?.status !== 'COMPLETED') return
+    } else if (b.status !== 'COMPLETED') {
+      return
+    }
     const share = calculateLabourBookingShare(b, userId)
     if (share > 0 && b.paymentMethod !== 'CASH') {
       const sharePaise = Math.round(share * 100)

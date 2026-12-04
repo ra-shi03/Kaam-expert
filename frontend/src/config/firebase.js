@@ -36,8 +36,9 @@ export const requestFirebaseToken = async () => {
         console.error('Service Worker registration failed:', err);
       }
 
-      const currentToken = await getToken(messaging, { 
-        serviceWorkerRegistration: swRegistration 
+      const currentToken = await getToken(messaging, {
+        vapidKey: import.meta.env.VITE_FIREBASE_VAPID_KEY || undefined,
+        serviceWorkerRegistration: swRegistration,
       });
       
       if (currentToken) {

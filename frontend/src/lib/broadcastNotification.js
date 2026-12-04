@@ -11,8 +11,15 @@ function tagFor(offer) {
 async function getRegistration() {
   if (!('serviceWorker' in navigator)) return null
   try {
-    return (await navigator.serviceWorker.getRegistration('/firebase-messaging-sw.js'))
+    const reg = (await navigator.serviceWorker.getRegistration('/firebase-messaging-sw.js'))
       || (await navigator.serviceWorker.register('/firebase-messaging-sw.js'))
+    if (reg && !reg.active) {
+      await Promise.race([
+        navigator.serviceWorker.ready,
+        new Promise((resolve) => setTimeout(resolve, 2500)),
+      ])
+    }
+    return reg?.active ? reg : null
   } catch {
     return null
   }
@@ -41,6 +48,11 @@ export async function showBroadcastNotification(offer) {
       await reg.showNotification('New Job Offer!', options)
       return true
     }
+  } catch (err) {
+    console.warn('SW showNotification failed, falling back:', err?.message || err)
+  }
+
+  try {
     const n = new Notification('New Job Offer!', options)
     n.onclick = () => {
       window.focus()
