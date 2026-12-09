@@ -578,15 +578,15 @@ export function LabourHomeScreen({ user }) {
           <motion.div
             initial={{ opacity: 0, y: -10 }}
             animate={{ opacity: 1, y: 0 }}
-            className="flex items-center justify-between gap-3 rounded-xl bg-gradient-to-r from-emerald-500/20 to-emerald-500/10 px-4 py-3 border border-emerald-500/30 shadow-lg shadow-emerald-900/20"
+            className="flex items-center justify-between gap-3 rounded-xl bg-emerald-50 px-4 py-3 border border-emerald-200 shadow-sm"
           >
             <div className="flex items-start gap-3 w-full">
-              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-emerald-500/20 text-emerald-400 mt-0.5">
+              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-emerald-100 text-emerald-600 mt-0.5">
                 <Sparkles className="h-4 w-4" aria-hidden />
               </span>
               <div className="flex flex-col gap-0.5 w-full">
-                <p className="text-[13px] font-bold text-emerald-50">{freeTrialMessage}</p>
-                <p className="text-[11px] font-medium text-emerald-200/90">
+                <p className="text-[13px] font-bold text-emerald-900">{freeTrialMessage}</p>
+                <p className="text-[11px] font-medium text-emerald-700">
                   Valid until {new Date(user.labourProfile.trialEndsAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}
                 </p>
               </div>

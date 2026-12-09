@@ -13,9 +13,7 @@ import walletRoutes from './walletRoutes.js'
 import broadcastRoutes from './broadcastRoutes.js'
 import paymentRoutes from './paymentRoutes.js'
 import reviewRoutes from './reviewRoutes.js'
-// [DISABLED-SUBSCRIPTION] — commented out for now; uncomment to re-enable
-// import userSubscriptionRoutes from './userSubscriptionRoutes.js'
-// [/DISABLED-SUBSCRIPTION]
+import userSubscriptionRoutes from './userSubscriptionRoutes.js'
 
 import adminZoneRoutes from './adminZoneRoutes.js'
 import locationRoutes from './locationRoutes.js'
@@ -27,9 +25,7 @@ import bannerRoutes from './bannerRoutes.js'
 import adminBannerRoutes from './adminBannerRoutes.js'
 import adminReportsRoutes from './adminReportsRoutes.js'
 import adminBookingRoutes from './adminBookingRoutes.js'
-// [DISABLED-SUBSCRIPTION] — commented out for now; uncomment to re-enable
-// import adminSubscriptionRoutes from './adminSubscriptionRoutes.js'
-// [/DISABLED-SUBSCRIPTION]
+import adminSubscriptionRoutes from './adminSubscriptionRoutes.js'
 import policyRoutes from './policyRoutes.js'
 import fcmTokenRoutes from './fcmTokenRoutes.js'
 import adminProfileRoutes from './adminProfileRoutes.js'
@@ -53,9 +49,7 @@ router.use('/payments', paymentRoutes)
 router.use('/reviews', reviewRoutes)
 router.use('/complaints', complaintRoutes)
 router.use('/banners', bannerRoutes)
-// [DISABLED-SUBSCRIPTION] — commented out for now; uncomment to re-enable
-// router.use('/user-subscriptions', userSubscriptionRoutes)
-// [/DISABLED-SUBSCRIPTION]
+router.use('/user-subscriptions', userSubscriptionRoutes)
 router.use('/policies', policyRoutes)
 router.use('/fcm-tokens', fcmTokenRoutes)
 router.use('/notifications', notificationsRoutes)
@@ -70,9 +64,7 @@ router.use('/admin/dashboard', adminDashboardRoutes)
 router.use('/admin/banners', adminBannerRoutes)
 router.use('/admin/reports', adminReportsRoutes)
 router.use('/admin/bookings', adminBookingRoutes)
-// [DISABLED-SUBSCRIPTION] — commented out for now; uncomment to re-enable
-// router.use('/admin/labour-subscriptions', adminSubscriptionRoutes)
-// [/DISABLED-SUBSCRIPTION]
+router.use('/admin/labour-subscriptions', adminSubscriptionRoutes)
 router.use('/admin/profile', adminProfileRoutes)
 router.use('/admin/referrals', adminReferralRoutes)
 router.use('/admin/bonuses', adminBonusRoutes)

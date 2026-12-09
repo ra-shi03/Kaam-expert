@@ -4,9 +4,7 @@ import app from './app.js'
 import { connectDb } from './config/db.js'
 import { initSocket } from './socket.js'
 import { initBroadcastCron } from './cron/broadcastCron.js'
-// [DISABLED-SUBSCRIPTION] — commented out for now; uncomment to re-enable
-// import { initSubscriptionRefundCron } from './cron/subscriptionRefund.js'
-// [/DISABLED-SUBSCRIPTION]
+import { initSubscriptionRefundCron } from './cron/subscriptionRefund.js'
 
 const port = Number(process.env.PORT) || 5005
 
@@ -17,9 +15,7 @@ async function main() {
   initSocket(server)
   console.log('Cron jobs initialized')
   initBroadcastCron()
-  // [DISABLED-SUBSCRIPTION] — commented out for now; uncomment to re-enable
-  // initSubscriptionRefundCron()
-  // [/DISABLED-SUBSCRIPTION]
+  initSubscriptionRefundCron()
 
   server.on('error', (err) => {
     if (err.code === 'EADDRINUSE') {
