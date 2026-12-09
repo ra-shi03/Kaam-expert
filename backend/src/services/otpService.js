@@ -37,11 +37,11 @@ function resolvePlainOtpCode(phone) {
 /**
  * Whether this role gets a real OTP by SMS.
  * - Customer / contractor (User app): on by default (USER_SMS_OTP_ENABLED=false turns it off).
- * - Labour app: off until LABOUR_SMS_OTP_ENABLED=true — keeps the App Store review login
- *   (OTP = last 6 digits of the phone) working while the build is in review.
+ * - Labour app: on by default too (LABOUR_SMS_OTP_ENABLED=false falls back to the last-6-digits
+ *   review login).
  */
 export function isSmsOtpEnabledForRole(role) {
-  if (role === USER_ROLES.LABOUR) return process.env.LABOUR_SMS_OTP_ENABLED === 'true'
+  if (role === USER_ROLES.LABOUR) return process.env.LABOUR_SMS_OTP_ENABLED !== 'false'
   return process.env.USER_SMS_OTP_ENABLED !== 'false'
 }
 
