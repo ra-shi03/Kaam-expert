@@ -1,4 +1,5 @@
 import { Suspense, useEffect, useRef, useState } from 'react'
+import { LanguageSwitcher } from '../components/shared/LanguageSwitcher.jsx'
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import {
@@ -283,6 +284,7 @@ export function AdminLayout() {
 
           <div className="flex shrink-0 items-center gap-2 md:gap-3">
             <div className="relative" ref={notifRef}>
+              <LanguageSwitcher variant="light" className="!h-11 !w-11" />
               <button
                 type="button"
                 onClick={() => {

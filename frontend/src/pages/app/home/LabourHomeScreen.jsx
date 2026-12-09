@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { LanguageSwitcher } from '../../../components/shared/LanguageSwitcher.jsx'
 import { Link, useNavigate } from 'react-router-dom'
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import {
@@ -458,6 +459,7 @@ export function LabourHomeScreen({ user }) {
                 <Menu className="h-5 w-5" />
               </button>
               <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-white/60">Worker home</p>
+              <LanguageSwitcher variant="dark" />
               <button
                 type="button"
                 onClick={() => navigate('/app/notifications')}

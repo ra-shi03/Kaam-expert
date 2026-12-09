@@ -7,9 +7,11 @@ import { SocketProvider } from './context/SocketContext.jsx'
 import './index.css'
 import App from './App.jsx'
 import { installKeyboardGuards, installZoomGuards } from './lib/viewportLock.js'
+import { initTranslator } from './lib/translator.js'
 
 installZoomGuards()
 installKeyboardGuards()
+initTranslator()
 
 createRoot(document.getElementById('root')).render(
   <StrictMode>

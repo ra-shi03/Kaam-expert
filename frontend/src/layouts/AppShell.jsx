@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { LanguageSwitcher } from '../components/shared/LanguageSwitcher.jsx'
 import { Link, NavLink, Navigate, useLocation, useNavigate } from 'react-router-dom'
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import { Bell, ChevronDown, LogOut, MapPin, Menu, Sparkles, X } from 'lucide-react'
@@ -446,6 +447,7 @@ function AppShellContent({ kycLocked }) {
                     <p className="sr-only">{individualLocationSubtitle}</p>
                   </div>
                 </button>
+                <LanguageSwitcher variant="dark" />
                 <Link
                   to="/app/inbox"
                   className="relative flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white/15 text-white transition active:scale-95 hover:bg-white/25"
@@ -491,6 +493,7 @@ function AppShellContent({ kycLocked }) {
                   <h1 className="truncate text-lg font-extrabold tracking-tight text-slate-900">{title}</h1>
                   <p className="truncate text-xs font-medium leading-snug text-slate-500">{headerTagline}</p>
                 </div>
+                <LanguageSwitcher variant="light" />
                 <Link
                   to="/app/inbox"
                   className="relative flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-slate-200/70 bg-white/90 text-slate-700 shadow-sm transition hover:border-brand/30 hover:text-slate-900 active:scale-95"
