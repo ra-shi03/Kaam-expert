@@ -403,7 +403,7 @@ function AppShellContent({ kycLocked }) {
         {!hideShellHeader ? (
           <header
             ref={headerRef}
-            className={`sticky top-0 z-30 hide-on-print ${isIndividualAppHome ? 'bg-[#001a38] px-4 pb-2 pt-2 sm:pt-3' : 'bg-page/95 px-3 pb-2 pt-2 backdrop-blur-md'
+            className={`z-30 hide-on-print ${isIndividualAppHome ? 'relative bg-transparent px-4 pb-1 pt-2 sm:pt-3' : 'sticky top-0 bg-page/95 px-3 pb-2 pt-2 backdrop-blur-md'
               }`}
           >
             {isIndividualAppHome ? (

@@ -65,7 +65,9 @@ export function MyBookings() {
 
   return (
     <div className="space-y-4 pb-8 hide-on-print">
-      <div className="mb-4 rounded-3xl border border-slate-200 bg-white px-4 py-3 shadow-sm">
+      {/* Header stays visible while the list scrolls */}
+      <div className="sticky top-0 z-30 -mx-4 -mt-2 bg-page px-4 py-2">
+       <div className="rounded-3xl border border-slate-200 bg-white px-4 py-3 shadow-sm">
         <div className="flex items-center gap-3.5">
           <button 
             onClick={() => navigate('/app')}
@@ -78,6 +80,7 @@ export function MyBookings() {
             <p className="text-[13px] font-medium text-slate-500 leading-none">Hire labour for your home or small site</p>
           </div>
         </div>
+       </div>
       </div>
 
       {/* Tab Bar */}
