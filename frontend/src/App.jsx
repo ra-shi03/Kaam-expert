@@ -95,6 +95,7 @@ function App() {
       <NetworkStatusListener />
       <BrandingProvider>
         <AuthProvider>
+        <ErrorBoundary>
         <Suspense fallback={<div className="min-h-dvh bg-white" />}>
         <Routes>
           <Route path="/" element={<LandingPage />} />
@@ -187,6 +188,7 @@ function App() {
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
         </Suspense>
+        </ErrorBoundary>
         <BroadcastPopup />
         <EnableJobAlertsBanner />
         <NotificationSoundListener />
