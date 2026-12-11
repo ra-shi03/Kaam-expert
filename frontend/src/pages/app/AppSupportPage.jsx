@@ -3,7 +3,6 @@ import { Link } from 'react-router-dom'
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import {
   AlertTriangle,
-  ArrowLeft,
   ArrowRight,
   Banknote,
   Building2,
@@ -17,7 +16,6 @@ import {
   Headphones,
   LifeBuoy,
   Mail,
-  Menu,
   MessageSquare,
   Phone,
   Shield,
@@ -79,10 +77,6 @@ const WORKFLOW_STEPS = [
   { id: 'closed', label: 'Closed', short: 'Done' },
 ]
 
-function openAppDrawer() {
-  window.dispatchEvent(new Event('lc-open-app-drawer'))
-}
-
 function supportIntro(role) {
   if (role === USER_ROLES.CONTRACTOR) {
     return {
@@ -115,30 +109,8 @@ function supportIntro(role) {
 function SupportScreenHeader({ title, subtitle }) {
   return (
     <div className="pb-1">
-      <div className="flex items-start gap-2 sm:gap-3">
-        <Link
-          to="/app"
-          className="mt-0.5 flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border border-slate-200/90 bg-white text-slate-800 shadow-sm transition hover:border-brand/35 hover:text-brand"
-          aria-label="Back to home"
-        >
-          <ArrowLeft className="h-5 w-5" aria-hidden />
-        </Link>
-        <div className="min-w-0 flex-1">
-          <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-brand">Support</p>
-          <h1 className="mt-0.5 text-xl font-black tracking-tight text-slate-900">{title}</h1>
-          {subtitle ? (
-            <p className="mt-1 text-xs font-medium leading-relaxed text-slate-600 sm:text-sm">{subtitle}</p>
-          ) : null}
-        </div>
-        <button
-          type="button"
-          onClick={openAppDrawer}
-          className="mt-0.5 flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border border-slate-200/90 bg-white text-slate-700 shadow-sm transition hover:border-brand/35 hover:text-brand"
-          aria-label="Open menu"
-        >
-          <Menu className="h-5 w-5" aria-hidden />
-        </button>
-      </div>
+      <h2 className="text-xl font-black tracking-tight text-slate-900">{title}</h2>
+      {subtitle ? <p className="mt-1 text-xs font-medium leading-relaxed text-slate-600 sm:text-sm">{subtitle}</p> : null}
     </div>
   )
 }
@@ -328,7 +300,7 @@ export function AppSupportPage() {
 
   return (
     <motion.div
-      className="w-full min-w-0 max-w-full space-y-5 overflow-x-hidden bg-linear-to-b from-slate-50/95 via-white to-blue-50/15 pb-28 pt-1"
+      className="w-full min-w-0 max-w-full space-y-5 overflow-x-clip bg-linear-to-b from-slate-50/95 via-white to-blue-50/15 pb-28 pt-1"
       initial={reduce ? false : { opacity: 0 }}
       animate={{ opacity: 1 }}
     >

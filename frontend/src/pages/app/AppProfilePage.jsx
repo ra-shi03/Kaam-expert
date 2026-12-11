@@ -3,7 +3,6 @@ import { Link, useNavigate } from 'react-router-dom'
 import { useDispatch } from 'react-redux'
 import { motion, useReducedMotion } from 'framer-motion'
 import {
-  ArrowLeft,
   Building2,
   CalendarClock,
   Camera,
@@ -20,7 +19,6 @@ import {
   LogOut,
   Mail,
   MapPin,
-  Menu,
   Pencil,
   Phone,
   ShieldCheck,
@@ -52,10 +50,6 @@ import { patchCurrentUser, deleteCurrentUser } from '../../api/userProfileApi.js
 import { ApiError } from '../../api/http.js'
 import { writeAppUserLocation } from '../../lib/appUserLocationStorage.js'
 import { setUser } from '../../store/slices/authSlice.js'
-
-function openAppDrawer() {
-  window.dispatchEvent(new Event('lc-open-app-drawer'))
-}
 
 function roleStatusPill(user) {
   const role = user?.role
@@ -489,25 +483,10 @@ export function AppProfilePage() {
 
   return (
     <motion.div
-      className="w-full min-w-0 max-w-full space-y-5 overflow-x-hidden bg-linear-to-b from-slate-50/95 via-white to-blue-50/15 pb-28 pt-1"
+      className="w-full min-w-0 max-w-full space-y-5 overflow-x-clip bg-linear-to-b from-slate-50/95 via-white to-blue-50/15 pb-28 pt-1"
       initial={reduce ? false : { opacity: 0 }}
       animate={{ opacity: 1 }}
     >
-      <div className="mb-4 rounded-3xl border border-slate-200 bg-white px-4 py-3 shadow-sm">
-        <div className="flex items-center gap-3.5">
-          <button 
-            onClick={() => navigate('/app')}
-            className="flex h-[42px] w-[42px] shrink-0 items-center justify-center rounded-[14px] border border-slate-200 text-slate-700 shadow-sm transition-colors hover:bg-slate-50"
-          >
-            <Menu className="h-5 w-5" />
-          </button>
-          <div className="flex flex-col justify-center">
-            <h1 className="text-[20px] font-bold tracking-tight text-slate-900 leading-none mb-1.5">Profile</h1>
-            <p className="text-[13px] font-medium text-slate-500 leading-none">Manage your account and settings</p>
-          </div>
-        </div>
-      </div>
-
       <motion.section
         initial={reduce ? false : { opacity: 0, y: 10 }}
         animate={{ opacity: 1, y: 0 }}

@@ -84,10 +84,6 @@ function AppShellContent({ kycLocked }) {
 
   const isIndividualAppHome = (!user?.role || user?.role === USER_ROLES.CUSTOMER || user?.role === USER_ROLES.CONTRACTOR) && pathname === '/app'
   const isLabourAppHome = user?.role === USER_ROLES.LABOUR && pathname === '/app'
-  const isLabourNotifications = user?.role === USER_ROLES.LABOUR && pathname === '/app/notifications'
-  const isLabourJobs = user?.role === USER_ROLES.LABOUR && pathname === '/app/jobs'
-  const isLabourEarnings = user?.role === USER_ROLES.LABOUR && pathname === '/app/earnings'
-  const isLabourKyc = user?.role === USER_ROLES.LABOUR && pathname === '/app/kyc'
   const hideShellHeader =
     pathname.startsWith('/app/booking/flow') ||
     pathname.startsWith('/app/tracking') ||
@@ -95,17 +91,10 @@ function AppShellContent({ kycLocked }) {
     pathname.startsWith('/app/active-job') ||
     pathname === '/app/bookings' ||
     pathname === '/app/my-bookings' ||
-    pathname === '/app/search' ||
-    pathname === '/app/support' ||
     pathname === '/app/refer' ||
     pathname === '/app/inbox' ||
-    pathname === '/app/profile' ||
     pathname === '/app/wallet' ||
-    isLabourAppHome ||
-    isLabourJobs ||
-    isLabourEarnings ||
-    isLabourKyc ||
-    isLabourNotifications
+    isLabourAppHome
   const title = getAppShellTitle(pathname)
   const drawerInitials = adminInitials(user)
   const profileImageUrl = user?.profileImageUrl?.trim()
@@ -404,7 +393,7 @@ function AppShellContent({ kycLocked }) {
             className="pointer-events-none absolute left-1/2 top-0 z-0 h-[12.5rem] w-full max-w-lg -translate-x-1/2 bg-gradient-to-b from-[#001a38] to-brand"
             aria-hidden
           />
-        ) : (isLabourAppHome || isLabourNotifications) ? (
+        ) : isLabourAppHome ? (
           <div
             className="pointer-events-none absolute left-1/2 top-0 z-0 h-[min(52vh,26rem)] w-full max-w-lg -translate-x-1/2 rounded-b-[2rem] bg-gradient-to-b from-[#001a38] via-[#002b5c] to-brand"
             aria-hidden
@@ -414,7 +403,7 @@ function AppShellContent({ kycLocked }) {
         {!hideShellHeader ? (
           <header
             ref={headerRef}
-            className={`${isIndividualAppHome ? 'relative' : 'sticky top-0'} z-30 hide-on-print ${isIndividualAppHome ? 'bg-transparent px-4 pb-1 pt-2 sm:pt-3' : 'px-3 pt-2'
+            className={`sticky top-0 z-30 hide-on-print ${isIndividualAppHome ? 'bg-[#001a38] px-4 pb-2 pt-2 sm:pt-3' : 'bg-page/95 px-3 pb-2 pt-2 backdrop-blur-md'
               }`}
           >
             {isIndividualAppHome ? (
@@ -495,7 +484,7 @@ function AppShellContent({ kycLocked }) {
                 </div>
                 <LanguageSwitcher variant="light" />
                 <Link
-                  to="/app/inbox"
+                  to={user?.role === USER_ROLES.LABOUR ? '/app/notifications' : '/app/inbox'}
                   className="relative flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-slate-200/70 bg-white/90 text-slate-700 shadow-sm transition hover:border-brand/30 hover:text-slate-900 active:scale-95"
                   aria-label={inboxUnread > 0 ? `Notifications, ${inboxUnread} unread` : 'Notifications'}
                 >

@@ -419,7 +419,7 @@ export function LabourHomeScreen({ user }) {
     <motion.div
       initial={reduce ? false : { opacity: 0 }}
       animate={{ opacity: 1 }}
-      className="-mx-4 space-y-5 overflow-x-hidden pb-4"
+      className="-mx-4 space-y-5 overflow-x-clip pb-4"
       aria-label={user?.fullName ? `Worker home for ${user.fullName}` : 'Worker home'}
     >
       {toast ? (
@@ -448,7 +448,7 @@ export function LabourHomeScreen({ user }) {
           />
 
           <motion.div className="relative p-4 sm:p-5">
-            {/* Top bar: menu · title · bell */}
+            {/* Top bar: menu · title · language · bell */}
             <div className="flex items-center justify-between">
               <button
                 type="button"
