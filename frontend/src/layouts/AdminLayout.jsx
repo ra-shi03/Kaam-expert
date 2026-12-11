@@ -283,8 +283,8 @@ export function AdminLayout() {
           </div>
 
           <div className="flex shrink-0 items-center gap-2 md:gap-3">
+            <LanguageSwitcher variant="light" className="!h-11 !w-11" />
             <div className="relative" ref={notifRef}>
-              <LanguageSwitcher variant="light" className="!h-11 !w-11" />
               <button
                 type="button"
                 onClick={() => {

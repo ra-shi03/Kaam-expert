@@ -19,6 +19,9 @@ import { getCategoryImageUrl } from '../../lib/labourCategoryDisplay.js'
 import { UPLOAD_FOLDERS } from '../../constants/uploadFolders.js'
 import { assetUrlFromUpload, uploadMedia } from '../../api/uploadApi.js'
 
+// shown as Active only if the item and all its parents are active
+const isVisible = (item) => Boolean(item.isActive) && !item.parentHidden
+
 export function getMergedDurationSlots(globalOptions = [], durationPricing = []) {
   const map = new Map()
   if (Array.isArray(durationPricing) && durationPricing.length > 0) {
@@ -2054,9 +2057,9 @@ function ViewServiceModal({ open, service, onClose }) {
                   <div>
                     <p className="text-[10px] font-bold uppercase text-slate-400">Status</p>
                     <span className={`mt-1 inline-flex rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide ring-1 ${
-                      displayData.isActive ? 'bg-blue-50 text-blue-700 ring-blue-200' : 'bg-slate-100 text-slate-500 ring-slate-200'
+                      isVisible(displayData) ? 'bg-blue-50 text-blue-700 ring-blue-200' : 'bg-slate-100 text-slate-500 ring-slate-200'
                     }`}>
-                      {displayData.isActive ? 'Active' : 'Hidden'}
+                      {isVisible(displayData) ? 'Active' : 'Hidden'}
                     </span>
                   </div>
                 </div>
@@ -2300,8 +2303,8 @@ export function AdminServicesPage() {
       )
     }
 
-    if (statusFilter === 'active') result = result.filter(s => s.isActive)
-    else if (statusFilter === 'hidden') result = result.filter(s => !s.isActive)
+    if (statusFilter === 'active') result = result.filter(isVisible)
+    else if (statusFilter === 'hidden') result = result.filter(s => !isVisible(s))
 
     if (subcategoryFilter !== 'all') {
       result = result.filter(s => s.subcategoryId === subcategoryFilter)
@@ -2322,7 +2325,7 @@ export function AdminServicesPage() {
 
   const totalPages = Math.ceil(filteredServices.length / limit) || 1
   const paginatedServices = filteredServices.slice((page - 1) * limit, page * limit)
-  const activeCount = services.filter(s => s.isActive).length
+  const activeCount = services.filter(isVisible).length
 
   return (
     <div className="mx-auto max-w-7xl space-y-6 pb-10">
@@ -2532,10 +2535,10 @@ export function AdminServicesPage() {
                       })()}
                     </td>
                     <td className="px-4 py-3 text-center">
-                      <span className={`inline-flex rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide ring-1 ${
-                        s.isActive ? 'bg-blue-50 text-blue-700 ring-blue-200' : 'bg-slate-100 text-slate-500 ring-slate-200'
+                      <span title={s.parentHidden ? 'Hidden because its category or sub-category is hidden' : undefined} className={`inline-flex rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide ring-1 ${
+                        isVisible(s) ? 'bg-blue-50 text-blue-700 ring-blue-200' : 'bg-slate-100 text-slate-500 ring-slate-200'
                       }`}>
-                        {s.isActive ? 'Active' : 'Hidden'}
+                        {isVisible(s) ? 'Active' : 'Hidden'}
                       </span>
                     </td>
                     <td className="px-4 py-3 text-right">

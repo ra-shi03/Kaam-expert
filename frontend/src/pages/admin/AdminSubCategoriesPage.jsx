@@ -16,6 +16,9 @@ import { getCategoryImageUrl } from '../../lib/labourCategoryDisplay.js'
 import { UPLOAD_FOLDERS } from '../../constants/uploadFolders.js'
 import { assetUrlFromUpload, uploadMedia } from '../../api/uploadApi.js'
 
+// shown as Active only if the item and all its parents are active
+const isVisible = (item) => Boolean(item.isActive) && !item.parentHidden
+
 function AddSubCategoryModal({ open, categories, onClose, onSaved, busy, setBusy }) {
   const [name, setName] = useState('')
   const [categoryId, setCategoryId] = useState('')
@@ -452,9 +455,9 @@ function ViewSubCategoryModal({ open, subcategory, onClose }) {
                 <div>
                   <p className="text-[10px] font-bold uppercase text-slate-400">Status</p>
                   <span className={`mt-1 inline-flex rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide ring-1 ${
-                    displayData.isActive ? 'bg-blue-50 text-blue-700 ring-blue-200' : 'bg-slate-100 text-slate-500 ring-slate-200'
+                    isVisible(displayData) ? 'bg-blue-50 text-blue-700 ring-blue-200' : 'bg-slate-100 text-slate-500 ring-slate-200'
                   }`}>
-                    {displayData.isActive ? 'Active' : 'Hidden'}
+                    {isVisible(displayData) ? 'Active' : 'Hidden'}
                   </span>
                 </div>
               </div>
@@ -605,8 +608,8 @@ export function AdminSubCategoriesPage() {
       )
     }
 
-    if (statusFilter === 'active') result = result.filter(sc => sc.isActive)
-    else if (statusFilter === 'hidden') result = result.filter(sc => !sc.isActive)
+    if (statusFilter === 'active') result = result.filter(isVisible)
+    else if (statusFilter === 'hidden') result = result.filter(sc => !isVisible(sc))
 
     if (categoryFilter !== 'all') {
       result = result.filter(sc => sc.categoryId === categoryFilter)
@@ -617,7 +620,7 @@ export function AdminSubCategoriesPage() {
 
   const totalPages = Math.ceil(filteredSubCategories.length / limit) || 1
   const paginatedSubCategories = filteredSubCategories.slice((page - 1) * limit, page * limit)
-  const activeCount = subcategories.filter(sc => sc.isActive).length
+  const activeCount = subcategories.filter(isVisible).length
 
   return (
     <div className="mx-auto max-w-7xl space-y-6 pb-10">
@@ -750,10 +753,10 @@ export function AdminSubCategoriesPage() {
                     </td>
 
                     <td className="px-4 py-3 text-center">
-                      <span className={`inline-flex rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide ring-1 ${
-                        s.isActive ? 'bg-blue-50 text-blue-700 ring-blue-200' : 'bg-slate-100 text-slate-500 ring-slate-200'
+                      <span title={s.parentHidden ? 'Hidden because its category is hidden' : undefined} className={`inline-flex rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide ring-1 ${
+                        isVisible(s) ? 'bg-blue-50 text-blue-700 ring-blue-200' : 'bg-slate-100 text-slate-500 ring-slate-200'
                       }`}>
-                        {s.isActive ? 'Active' : 'Hidden'}
+                        {isVisible(s) ? 'Active' : 'Hidden'}
                       </span>
                     </td>
                     <td className="px-4 py-3 text-right">

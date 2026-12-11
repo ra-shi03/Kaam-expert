@@ -20,8 +20,18 @@ export const listAllCategories = asyncHandler(async (_req, res) => {
   const subcats = await LabourSubcategory.find().sort({ name: 1 }).lean()
   const services = await LabourService.find().sort({ name: 1 }).lean()
 
+  // A child of a hidden parent is shown as hidden. Its own isActive stays as saved,
+  // so unhiding the parent restores it.
+  const hiddenCatIds = new Set(cats.filter((c) => !c.isActive).map((c) => String(c._id)))
+  const hiddenSubcatIds = new Set()
+  for (const sc of subcats) {
+    sc.parentHidden = hiddenCatIds.has(String(sc.categoryId))
+    if (sc.parentHidden || !sc.isActive) hiddenSubcatIds.add(String(sc._id))
+  }
+
   const servicesBySubcat = new Map()
   for (const s of services) {
+    s.parentHidden = hiddenSubcatIds.has(String(s.subcategoryId))
     const k = String(s.subcategoryId)
     if (!servicesBySubcat.has(k)) servicesBySubcat.set(k, [])
     servicesBySubcat.get(k).push(s)
@@ -247,6 +257,7 @@ export const getSubcategory = asyncHandler(async (req, res) => {
       subcategory: {
         ...sc.toJSON(),
         categoryName: cat?.name || 'Unknown',
+        parentHidden: cat?.isActive === false,
       },
     },
   })
@@ -401,11 +412,13 @@ export const getService = asyncHandler(async (req, res) => {
     return sendError(res, { message: 'Service not found', statusCode: HTTP_STATUS.NOT_FOUND, code: 'NOT_FOUND' })
   }
   const subcat = await LabourSubcategory.findById(s.subcategoryId)
+  const cat = subcat ? await LabourCategory.findById(subcat.categoryId) : null
   return sendSuccess(res, {
     data: {
       service: {
         ...s.toJSON(),
         subcategoryName: subcat?.name || 'Unknown',
+        parentHidden: subcat?.isActive === false || cat?.isActive === false,
       },
     },
   })

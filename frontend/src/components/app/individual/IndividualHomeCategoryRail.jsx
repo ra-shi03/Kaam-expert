@@ -12,7 +12,7 @@ function CategoryTile({ label, imageSrc, active, onClick, onBrand }) {
     >
       <span className="lc-swiggy-cat-img">
         {isAll ? (
-          <LayoutGrid className="h-8 w-8" strokeWidth={1.75} aria-hidden />
+          <LayoutGrid className="h-6 w-6" strokeWidth={1.75} aria-hidden />
         ) : (
         <img
           src={imageSrc}
@@ -47,8 +47,8 @@ export function IndividualHomeCategoryRail({ groups, loading, selectedGroupId, o
       ) : null}
 
       <div
-        className={`-mx-1 flex snap-x snap-mandatory gap-8 overflow-x-auto pb-2 scrollbar-none [&::-webkit-scrollbar]:hidden ${
-          onBrand ? 'px-1 pt-3' : 'px-1 pt-4'
+        className={`-mx-1 flex snap-x snap-mandatory gap-4 overflow-x-auto pb-2 scrollbar-none [&::-webkit-scrollbar]:hidden ${
+          onBrand ? 'px-1 pt-1' : 'px-1 pt-3'
         }`}
       >
         <CategoryTile
