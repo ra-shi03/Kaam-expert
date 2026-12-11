@@ -24,7 +24,7 @@ export const getDashboardStats = asyncHandler(async (req, res) => {
   })
 
   // User Counts
-  const totalCustomers = await User.countDocuments({ role: USER_ROLES.USER })
+  const totalCustomers = await User.countDocuments({ role: USER_ROLES.CUSTOMER })
   const totalLabourers = await User.countDocuments({ role: USER_ROLES.LABOUR })
   const totalContractors = await User.countDocuments({ role: USER_ROLES.CONTRACTOR })
   const totalCategories = await LabourCategory.countDocuments()
@@ -34,7 +34,7 @@ export const getDashboardStats = asyncHandler(async (req, res) => {
   const openComplaints = await Complaint.countDocuments({ status: 'OPEN' })
 
   // Bookings Stats
-  const activeBookings = await Booking.countDocuments({ status: { $in: ['SEARCHING', 'ACCEPTED', 'EN_ROUTE', 'STARTED'] } })
+  const activeBookings = await Booking.countDocuments({ status: { $in: ['CREATED', 'BROADCASTING', 'ACCEPTED', 'ASSIGNED', 'EN_ROUTE', 'STARTED'] } })
   const totalBookingsCount = await Booking.countDocuments()
 
   return sendSuccess(res, {
