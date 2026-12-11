@@ -84,16 +84,24 @@ export const getEarningsSummary = asyncHandler(async (req, res) => {
   const monthStart = new Date(now.getFullYear(), now.getMonth(), 1)
 
   const BookingsModel = mongoose.model('Booking')
+  // Two separate $or conditions must be combined with $and: two `$or` keys in one object
+  // overwrite each other, which dropped the "my bookings only" filter.
   const completedBookings = await BookingsModel.find({
-    $or: [
-      { laborId: userId },
-      { 'assignments.labourId': userId },
-      { acceptedLabourIds: userId }
-    ],
     paymentStatus: 'PAID',
-    $or: [
-      { status: 'COMPLETED' },
-      { assignments: { $elemMatch: { labourId: userId, status: 'COMPLETED' } } },
+    $and: [
+      {
+        $or: [
+          { laborId: userId },
+          { 'assignments.labourId': userId },
+          { acceptedLabourIds: userId },
+        ],
+      },
+      {
+        $or: [
+          { status: 'COMPLETED' },
+          { assignments: { $elemMatch: { labourId: userId, status: 'COMPLETED' } } },
+        ],
+      },
     ],
   })
     .populate('assignments.labourId', 'serviceIds labourProfile')
