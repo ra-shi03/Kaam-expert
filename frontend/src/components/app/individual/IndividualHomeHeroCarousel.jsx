@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { ArrowRight } from 'lucide-react'
 import { fetchActiveBanners } from '../../../api/bannersApi.js'
+import { BANNER_SPECS } from '../../../lib/bannerSpecs.js'
 
 export function IndividualHomeHeroCarousel({ onBook }) {
   const [index, setIndex] = useState(0)
@@ -34,7 +35,7 @@ export function IndividualHomeHeroCarousel({ onBook }) {
   if (loading) {
     return (
       <section className="mb-1 animate-pulse">
-        <article className="lc-home-hero-slide bg-slate-200 !min-h-0 aspect-[21/9]" />
+        <article className={`lc-home-hero-slide bg-slate-200 !min-h-0 ${BANNER_SPECS.APP.aspectClass}`} />
       </section>
     )
   }
@@ -47,12 +48,12 @@ export function IndividualHomeHeroCarousel({ onBook }) {
 
   return (
     <section aria-label="Offers" className="mb-1">
-      <article className="lc-home-hero-slide !min-h-0 !bg-transparent aspect-[21/9] relative overflow-hidden rounded-[1.25rem]">
+      <article className={`lc-home-hero-slide !min-h-0 !bg-transparent ${BANNER_SPECS.APP.aspectClass} relative overflow-hidden rounded-[1.25rem]`}>
         <img
           key={slide._id}
           src={slide.imageUrl}
           alt=""
-          className="w-full h-full object-fill shadow-sm"
+          className={`w-full h-full ${BANNER_SPECS.APP.fitClass} shadow-sm`}
           loading="lazy"
           decoding="async"
         />

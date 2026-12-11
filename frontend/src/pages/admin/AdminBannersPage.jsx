@@ -3,6 +3,7 @@ import { Plus, Trash2, Image as ImageIcon, Loader2, Video as VideoIcon } from 'l
 import { AppPrimaryButton } from '../../components/app/AppPrimaryButton.jsx'
 import { fetchAdminBanners, createAdminBanner, deleteAdminBanner } from '../../api/adminBannersApi.js'
 import { GlassPanel } from '../../components/ui/GlassPanel.jsx'
+import { BANNER_SPECS, matchesBannerRatio } from '../../lib/bannerSpecs.js'
 
 export function AdminBannersPage() {
   const [activeTab, setActiveTab] = useState('APP')
@@ -11,6 +12,10 @@ export function AdminBannersPage() {
   const [uploading, setUploading] = useState(false)
   const [error, setError] = useState('')
   const fileInputRef = useRef(null)
+  const [sizes, setSizes] = useState({}) // banner id -> { width, height } of the uploaded file
+  const spec = BANNER_SPECS[activeTab]
+
+  const recordSize = (id, width, height) => setSizes((prev) => ({ ...prev, [id]: { width, height } }))
 
   const loadBanners = async () => {
     try {
@@ -99,6 +104,19 @@ export function AdminBannersPage() {
         </button>
       </div>
 
+      <div className="flex flex-col gap-4 rounded-xl border border-blue-200 bg-blue-50 p-4 sm:flex-row sm:items-center">
+        <div className={`flex w-48 shrink-0 items-center justify-center rounded-xl border-2 border-dashed border-blue-400 bg-white text-lg font-black text-blue-700 ${spec.aspectClass}`}>
+          {spec.ratioLabel}
+        </div>
+        <div className="text-sm text-slate-700">
+          <p className="text-base font-bold text-slate-900">
+            Upload {activeTab === 'EXPLORE' ? 'media' : 'banners'} in {spec.ratioLabel} ratio — recommended {spec.width} × {spec.height} px
+          </p>
+          <p className="mt-1">{spec.placement}</p>
+          <p className="mt-1">With any other ratio, {spec.mismatchEffect}. The previews below show exactly how each one appears in the app.</p>
+        </div>
+      </div>
+
       {error && (
         <div className="rounded-lg bg-red-50 p-4 text-sm text-red-700">
           {error}
@@ -115,17 +133,27 @@ export function AdminBannersPage() {
           <p>No {activeTab === 'EXPLORE' ? 'media' : 'banners'} uploaded yet</p>
         </div>
       ) : (
-        <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
-          {banners.map((banner) => (
+        <div className="grid grid-cols-1 items-start gap-6 md:grid-cols-2">
+          {banners.map((banner) => {
+            const size = sizes[banner._id]
+            const fits = size ? matchesBannerRatio(size.width, size.height, spec) : true
+            return (
             <GlassPanel key={banner._id} className="group relative overflow-hidden">
-              <div className="aspect-video w-full flex items-center justify-center bg-slate-100">
+              <div className={`${spec.aspectClass} w-full overflow-hidden rounded-[1.25rem] flex items-center justify-center bg-slate-100`}>
                 {banner.mediaType === 'video' ? (
-                  <video src={banner.imageUrl} className="h-full w-full object-cover" controls preload="metadata" />
+                  <video
+                    src={banner.imageUrl}
+                    className={`h-full w-full ${spec.fitClass}`}
+                    controls
+                    preload="metadata"
+                    onLoadedMetadata={(e) => recordSize(banner._id, e.currentTarget.videoWidth, e.currentTarget.videoHeight)}
+                  />
                 ) : (
                   <img 
                     src={banner.imageUrl} 
                     alt="Banner" 
-                    className="h-full w-full object-cover"
+                    className={`h-full w-full ${spec.fitClass}`}
+                    onLoad={(e) => recordSize(banner._id, e.currentTarget.naturalWidth, e.currentTarget.naturalHeight)}
                   />
                 )}
               </div>
@@ -136,8 +164,14 @@ export function AdminBannersPage() {
               >
                 <Trash2 className="h-4 w-4" />
               </button>
+              {size ? (
+                <p className={`px-3 py-2 text-xs font-semibold ${fits ? 'text-emerald-700' : 'text-amber-700'}`}>
+                  {size.width} × {size.height} px — {fits ? `fits ${spec.ratioLabel}` : `not ${spec.ratioLabel}, ${spec.mismatchEffect}`}
+                </p>
+              ) : null}
             </GlassPanel>
-          ))}
+            )
+          })}
         </div>
       )}
     </div>

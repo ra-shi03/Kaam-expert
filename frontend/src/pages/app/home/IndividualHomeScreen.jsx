@@ -44,6 +44,7 @@ import { writeBookingDraft, readBookingDraft } from '../../../lib/individualBook
 import { fetchDiscoverLabour, fetchDiscoverLabours } from '../../../api/discoverLaboursApi.js'
 import { bookingsApi } from '../../../api/bookingsApi.js'
 import { fetchActiveBanners } from '../../../api/bannersApi.js'
+import { BANNER_SPECS } from '../../../lib/bannerSpecs.js'
 import { ApiError, apiRequest } from '../../../api/http.js'
 import { LabourPublicDetailSheet } from '../labour/LabourPublicDetailSheet.jsx'
 import { enrichDiscoverLabourUi, DEMO_LABOUR_ROWS } from '../../../lib/discoverLabourDummyUi.js'
@@ -312,14 +313,14 @@ export function IndividualHomeScreen({ user }) {
       </div>
 
       <section className="lc-individual-home-sheet space-y-6">
-        <div className="relative w-full overflow-hidden rounded-[1.25rem] bg-transparent shadow-sm flex items-center justify-center aspect-[2/1]">
+        <div className={`relative w-full overflow-hidden rounded-[1.25rem] bg-transparent shadow-sm flex items-center justify-center ${BANNER_SPECS.EXPLORE.aspectClass}`}>
           {bannerLoading ? (
             <div className="w-full h-full bg-slate-100 animate-pulse" />
           ) : exploreBanner ? (
             exploreBanner.mediaType === 'video' ? (
-              <video src={exploreBanner.imageUrl} className="w-full h-full object-cover" autoPlay loop muted playsInline />
+              <video src={exploreBanner.imageUrl} className={`w-full h-full ${BANNER_SPECS.EXPLORE.fitClass}`} autoPlay loop muted playsInline />
             ) : (
-              <img src={exploreBanner.imageUrl} alt="Explore Skills" className="w-full h-full object-cover" />
+              <img src={exploreBanner.imageUrl} alt="Explore Skills" className={`w-full h-full ${BANNER_SPECS.EXPLORE.fitClass}`} />
             )
           ) : (
             <img src={heroImg} alt="Explore Skills" className="w-full h-full object-contain" />
