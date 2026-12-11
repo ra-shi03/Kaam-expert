@@ -30,16 +30,8 @@ export function NetworkStatusListener() {
       }
     }
 
-    // Prevent Vite dynamic chunk preload errors from crashing the page during network drops
-    function handlePreloadError(e) {
-      if (e && typeof e.preventDefault === 'function') {
-        e.preventDefault()
-      }
-    }
-
     window.addEventListener('online', handleOnline)
     window.addEventListener('offline', handleOffline)
-    window.addEventListener('vite:preloadError', handlePreloadError)
 
     const conn = navigator?.connection || navigator?.mozConnection || navigator?.webkitConnection
     if (conn) {
@@ -50,7 +42,6 @@ export function NetworkStatusListener() {
     return () => {
       window.removeEventListener('online', handleOnline)
       window.removeEventListener('offline', handleOffline)
-      window.removeEventListener('vite:preloadError', handlePreloadError)
       if (conn) conn.removeEventListener('change', checkConnectionSpeed)
     }
   }, [])

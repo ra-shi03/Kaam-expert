@@ -1,4 +1,5 @@
 import { Suspense, useEffect, useRef, useState } from 'react'
+import { ErrorBoundary } from '../components/ErrorBoundary.jsx'
 import { LanguageSwitcher } from '../components/shared/LanguageSwitcher.jsx'
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
@@ -465,9 +466,11 @@ export function AdminLayout() {
             animate={{ opacity: 1, y: 0 }}
             transition={reduce ? { duration: 0 } : appSpring}
           >
-            <Suspense fallback={<div className="min-h-[40vh]" />}>
-              <Outlet />
-            </Suspense>
+            <ErrorBoundary>
+              <Suspense fallback={<div className="min-h-[40vh]" />}>
+                <Outlet />
+              </Suspense>
+            </ErrorBoundary>
           </motion.div>
         </main>
       </div>
