@@ -10,7 +10,10 @@ export function isCloudinaryConfigured() {
   )
 }
 
+import { isLocalStorage } from './uploadStorage.js'
+
 export function ensureCloudinary() {
+  if (isLocalStorage()) return null
   if (!isCloudinaryConfigured()) {
     const err = new Error(
       'Cloudinary is not configured. Set CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, and CLOUDINARY_API_SECRET in .env',

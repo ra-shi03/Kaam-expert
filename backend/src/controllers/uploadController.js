@@ -3,6 +3,7 @@ import {
   assertFolderAllowed,
   folderCatalogue,
 } from '../constants/uploadFolders.js'
+import { isLocalStorage } from '../config/uploadStorage.js'
 import { ensureCloudinary } from '../config/cloudinary.js'
 import { uploadBufferToCloudinary } from '../services/cloudinaryService.js'
 import { asyncHandler } from '../utils/asyncHandler.js'
@@ -79,7 +80,7 @@ export const getUploadConfig = asyncHandler(async (req, res) => {
   const roleBlock = catalogue.byRole[roleKey] || { media: [], documents: [] }
   return sendSuccess(res, {
     data: {
-      cloudinaryConfigured: Boolean(
+      cloudinaryConfigured: isLocalStorage() || Boolean(
         process.env.CLOUDINARY_CLOUD_NAME &&
           process.env.CLOUDINARY_API_KEY &&
           process.env.CLOUDINARY_API_SECRET,
