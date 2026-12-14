@@ -134,6 +134,15 @@ export function AdminLabourPage() {
     return () => window.clearTimeout(t)
   }, [locationFilter])
 
+  // Opening a link such as /admin/labour?tab=contractor&kyc=pending (e.g. from a notification) while this
+  // page is already open must switch the tab / filter too, not only on first load.
+  const urlTab = searchParams.get('tab') === 'contractor' ? 'contractor' : 'labour'
+  const urlKyc = readInitialKyc(searchParams)
+  useEffect(() => {
+    setActiveTab(urlTab)
+    setKycFilter(urlKyc)
+  }, [urlTab, urlKyc])
+
   useEffect(() => {
     setPage(1)
   }, [debouncedSearch, debouncedLocation, kycFilter, status, activeTab])
@@ -168,7 +177,6 @@ export function AdminLabourPage() {
       setKycStats(data?.labourKycCounts ?? null)
     } catch (e) {
       setItems([])
-      setKycStats(null)
       setKycStats(null)
       setError(e instanceof ApiError ? e.message : 'Could not load roster')
     } finally {
@@ -447,7 +455,7 @@ export function AdminLabourPage() {
           </div>
         </div>
         <p className="mt-4 text-xs font-medium text-slate-500">
-          Showing {items.length} of {total} labour account{total === 1 ? '' : 's'}
+          Showing {items.length} of {total} {activeTab === 'contractor' ? 'contractor' : 'labour'} account{total === 1 ? '' : 's'}
           {debouncedSearch ? ` · matching “${debouncedSearch}”` : ''}
         </p>
       </GlassPanel>
@@ -552,7 +560,7 @@ export function AdminLabourPage() {
         {!loading && items.length === 0 ? (
           <div className="flex flex-col items-center justify-center gap-2 py-16 text-center">
             <Users className="h-10 w-10 text-slate-300" aria-hidden />
-            <p className="font-semibold text-slate-700">No labour accounts match</p>
+            <p className="font-semibold text-slate-700">No {activeTab === 'contractor' ? 'contractor' : 'labour'} accounts match</p>
             <p className="max-w-sm text-xs text-slate-500">Try clearing search or widening KYC / account filters.</p>
           </div>
         ) : null}
@@ -604,7 +612,7 @@ export function AdminLabourPage() {
         {!loading && items.length === 0 ? (
           <GlassPanel className="p-8 text-center">
             <Users className="mx-auto h-10 w-10 text-slate-300" />
-            <p className="mt-2 font-semibold text-slate-700">No labour accounts match</p>
+            <p className="mt-2 font-semibold text-slate-700">No {activeTab === 'contractor' ? 'contractor' : 'labour'} accounts match</p>
           </GlassPanel>
         ) : null}
       </div>
@@ -667,14 +675,14 @@ export function AdminLabourPage() {
               {detailLoading ? (
                 <div className="flex flex-col items-center gap-3 py-12">
                   <Loader2 className="h-8 w-8 animate-spin text-brand" aria-hidden />
-                  <p className="text-sm font-medium text-slate-600">Loading worker…</p>
+                  <p className="text-sm font-medium text-slate-600">Loading {detailUser?.role === 'contractor' || activeTab === 'contractor' ? 'contractor' : 'worker'}…</p>
                 </div>
               ) : detailError ? (
                 <p className="rounded-xl border border-rose-200/80 bg-rose-50 px-3 py-2 text-sm text-rose-900">{detailError}</p>
               ) : detailUser ? (
                 <>
                   <div>
-                    <p className="text-xs font-bold uppercase text-slate-400">Worker</p>
+                    <p className="text-xs font-bold uppercase text-slate-400">{detailUser.role === USER_ROLES.CONTRACTOR ? 'Contractor' : 'Worker'}</p>
                     <p className="text-base font-extrabold text-slate-900">{detailUser.fullName || '—'}</p>
                     <p className="font-mono text-xs text-slate-600">+91 {detailUser.phone}</p>
                     <p className="text-xs text-slate-600">Gender: {formatGender(detailUser.gender)}</p>
@@ -705,7 +713,7 @@ export function AdminLabourPage() {
                       />
                     ) : (
                       <p className="rounded-xl border border-amber-200/80 bg-amber-50 px-3 py-2 text-sm text-amber-950">
-                        No KYC video found for this worker.
+                        No KYC video found for this {detailUser.role === USER_ROLES.CONTRACTOR ? 'contractor' : 'worker'}.
                       </p>
                     )}
                   </div>

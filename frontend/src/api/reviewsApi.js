@@ -8,6 +8,10 @@ export const reviewsApi = {
     })
   },
 
+  getMyBookingReviews: (bookingId) => {
+    return apiRequest(`/reviews/booking/${bookingId}/mine`, { method: 'GET' })
+  },
+
   getUserReviews: (userId) => {
     return apiRequest(`/reviews/user/${userId}`, { method: 'GET' })
   },

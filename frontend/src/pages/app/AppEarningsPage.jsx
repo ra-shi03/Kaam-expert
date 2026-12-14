@@ -13,6 +13,7 @@ import { GlassPanel } from '../../components/ui/GlassPanel.jsx'
 import { formatInrFromPaise } from '../../lib/labourEarningsFlow.js'
 import { formatRupees } from '../../lib/walletLabels.js'
 import { isBookingCompletedForWorker } from '../../lib/bookingLabourShare.js'
+import { friendlyMessage } from '../../lib/friendlyError.js'
 
 const ACCOUNT_NUMBER_REGEX = /^\d{9,18}$/
 const IFSC_REGEX = /^[A-Z]{4}0[A-Z0-9]{6}$/
@@ -268,7 +269,7 @@ export function AppEarningsPage() {
       setWithdrawAmount('')
       setSuccess(true)
     } catch (err) {
-      setErrorMsg(err.message || 'Failed to submit request')
+      setErrorMsg(friendlyMessage(err, { fallback: 'Failed to submit request' }))
     } finally {
       setSubmitting(false)
     }

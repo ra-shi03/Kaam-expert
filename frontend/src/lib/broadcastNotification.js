@@ -35,7 +35,7 @@ export async function showBroadcastNotification(offer) {
     icon: '/icon-192.png',
     badge: '/favicon.png',
     tag: tagFor(offer),
-    renotify: true,
+    renotify: false,
     requireInteraction: true,
     vibrate: [250, 120, 250, 120, 250],
     data: { type: 'booking_received', bookingId: String(offer?.bookingId || ''), url: '/app' },

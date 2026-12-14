@@ -1,3 +1,5 @@
+import { GenderBadge } from '../../../components/app/GenderBadge.jsx'
+import { gstError, normalizeGst, normalizePhone, phoneError } from '../../../lib/fieldValidation.js'
 import { useCallback, useEffect, useState, useRef, useMemo } from 'react'
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { motion, useReducedMotion } from 'framer-motion'
@@ -48,6 +50,7 @@ import { BookingTypeSheet } from '../../../components/app/booking/BookingTypeShe
 import { BookingStepProgress } from '../../../components/app/booking/BookingStepProgress.jsx'
 import { BookingServiceHighlight } from '../../../components/app/booking/BookingServiceHighlight.jsx'
 import { BookingReviewModal } from '../../../components/app/booking/BookingReviewModal.jsx'
+import { allReviewed, markReviewed, readReviewed, syncReviewed } from '../../../lib/reviewTracker.js'
 import { useBookingSocket } from '../../../hooks/useBookingSocket.js'
 import { useAuth } from '../../../hooks/useAuth.js'
 import {
@@ -76,6 +79,7 @@ import { calculateEndTime, getDraftDurationMinutes, formatTime12 } from '../../.
 import { useSocket } from '../../../context/SocketContext.jsx'
 import { scrollAppToTop } from '../../../lib/viewportLock.js'
 import { formatDurationMinutes } from '../../../lib/individualBookings.js'
+import { friendlyMessage } from '../../../lib/friendlyError.js'
 
 const TIME_SLOTS = ['9:00 AM – 12:00 PM', '12:00 PM – 3:00 PM', '3:00 PM – 6:00 PM', '6:00 PM – 9:00 PM']
 
@@ -170,6 +174,7 @@ export function IndividualBookingFlowPage() {
   const [walletBalance, setWalletBalance] = useState(0)
   const [isCalculating, setIsCalculating] = useState(false)
   const [isCreating, setIsCreating] = useState(false)
+  const creatingRef = useRef(false) // synchronous lock: a double tap on Send / Retry must create only one booking
   const [reviewOpen, setReviewOpen] = useState(false)
   const [reviewQueue, setReviewQueue] = useState([])
   const [currentReviewIndex, setCurrentReviewIndex] = useState(0)
@@ -188,17 +193,55 @@ export function IndividualBookingFlowPage() {
     return calculatedEndTime
   }, [draft.endTime, calculatedEndTime])
 
-  const handleOpenReview = useCallback(() => {
+  // Who has already been rated for this booking (server + local). Prevents asking again after paying.
+  const [reviewedIds, setReviewedIds] = useState([])
+  useEffect(() => {
+    if (!activeBookingId) return undefined
+    let alive = true
+    setReviewedIds(readReviewed(activeBookingId))
+    syncReviewed(activeBookingId).then((ids) => {
+      if (alive) setReviewedIds(ids)
+    })
+    return () => {
+      alive = false
+    }
+  }, [activeBookingId])
+
+  const reviewTargets = useMemo(() => {
     if (realUser?.role === 'contractor' && activeBooking?.assignments?.length > 0) {
-      setReviewQueue(activeBooking.assignments.map(a => a.labourId).filter(Boolean))
+      return activeBooking.assignments.map((a) => a.labourId).filter(Boolean)
+    }
+    return activeBooking?.laborId ? [activeBooking.laborId] : []
+  }, [realUser, activeBooking])
+  const reviewTargetIds = useMemo(() => reviewTargets.map((t) => String(t?._id || t)), [reviewTargets])
+  const reviewDone = allReviewed(reviewedIds, reviewTargetIds)
+
+  const handleOpenReview = useCallback(() => {
+    const done = new Set(readReviewed(activeBookingId))
+    const pending = reviewTargets.filter((t) => !done.has(String(t?._id || t)) && !done.has('any'))
+    if (reviewTargets.length > 0 ? pending.length === 0 : done.size > 0) {
+      // Already rated — never show the rating pop-up a second time
+      clearBookingDraft()
+      navigate('/app', { replace: true })
+      return
+    }
+    if (realUser?.role === 'contractor' && activeBooking?.assignments?.length > 0) {
+      setReviewQueue(pending)
       setCurrentReviewIndex(0)
     } else {
       setReviewQueue([])
     }
     setReviewOpen(true)
-  }, [realUser, activeBooking])
+  }, [realUser, activeBooking, activeBookingId, reviewTargets, clearBookingDraft, navigate])
+
+  const openReviewRef = useRef(handleOpenReview)
+  useEffect(() => {
+    openReviewRef.current = handleOpenReview
+  }, [handleOpenReview])
 
   const handleReviewSubmitted = useCallback(() => {
+    const current = reviewQueue.length > 0 ? reviewQueue[currentReviewIndex] : reviewTargets[0]
+    setReviewedIds(markReviewed(activeBookingId, current?._id || current))
     if (reviewQueue.length > 0 && currentReviewIndex < reviewQueue.length - 1) {
       // Force modal to briefly close and reopen for animation / reset
       setReviewOpen(false)
@@ -211,7 +254,7 @@ export function IndividualBookingFlowPage() {
       clearBookingDraft()
       navigate('/app', { replace: true })
     }
-  }, [reviewQueue, currentReviewIndex, navigate, clearBookingDraft])
+  }, [reviewQueue, currentReviewIndex, reviewTargets, activeBookingId, navigate, clearBookingDraft])
 
 
   const inputRef = useRef(null)
@@ -337,7 +380,7 @@ export function IndividualBookingFlowPage() {
               setActiveBooking(res.data.booking)
               const b = res.data.booking
               if (b.paymentStatus === 'PAID') {
-                handleOpenReview()
+                openReviewRef.current()
               }
             }
           }).catch(() => { })
@@ -794,7 +837,7 @@ export function IndividualBookingFlowPage() {
         }
       }).catch(err => {
         if (!cancelled) {
-          setFormError(err.message || 'Failed to calculate bill.')
+          setFormError(friendlyMessage(err, { fallback: 'Failed to calculate bill.' }))
           goStep('details')
         }
       }).finally(() => {
@@ -855,8 +898,14 @@ export function IndividualBookingFlowPage() {
         setFormError('Please enter a Project Name.')
         return false
       }
-      if (!draft.siteContactNumber?.trim()) {
-        setFormError('Please enter a Site Contact Number.')
+      const phoneErr = phoneError(draft.siteContactNumber)
+      if (phoneErr) {
+        setFormError(phoneErr)
+        return false
+      }
+      const gstErr = gstError(draft.gstNumber)
+      if (gstErr) {
+        setFormError(gstErr)
         return false
       }
     }
@@ -972,7 +1021,7 @@ export function IndividualBookingFlowPage() {
       const rzp = new window.Razorpay(options)
       rzp.open()
     } catch (err) {
-      alert(err.message || 'Payment failed')
+      alert(friendlyMessage(err, { fallback: 'Payment failed' }))
     } finally {
       setIsPaying(false)
     }
@@ -1030,7 +1079,7 @@ export function IndividualBookingFlowPage() {
 
       goStep('summary')
     } catch (err) {
-      setFormError(err.message || 'Failed to calculate bill.')
+      setFormError(friendlyMessage(err, { fallback: 'Failed to calculate bill.' }))
     } finally {
       setIsCalculating(false)
     }
@@ -1042,6 +1091,8 @@ export function IndividualBookingFlowPage() {
       navigate('/auth', { replace: true, state: { from: location.pathname + location.search } })
       return
     }
+    if (creatingRef.current) return
+    creatingRef.current = true
     writeAppUserLocation({ address: draft.address.trim(), lat: draft.lat, lng: draft.lng })
 
     try {
@@ -1106,8 +1157,9 @@ export function IndividualBookingFlowPage() {
       goStep(draft.bookingType === 'scheduled' ? 'scheduled_success' : 'searching')
     } catch (err) {
       console.error(err)
-      alert(err.message || 'Failed to create booking')
+      alert(friendlyMessage(err, { fallback: 'Failed to create booking' }))
     } finally {
+      creatingRef.current = false
       setIsCreating(false)
     }
   }
@@ -1329,7 +1381,10 @@ export function IndividualBookingFlowPage() {
                     className="h-16 w-16 rounded-2xl object-cover ring-2 ring-white"
                   />
                   <div className="min-w-0 flex-1">
-                    <p className="text-lg font-black text-slate-900">{worker.fullName || 'Unknown'}</p>
+                    <p className="flex flex-wrap items-center gap-2 text-lg font-black text-slate-900">
+                      {worker.fullName || 'Unknown'}
+                      <GenderBadge gender={worker.gender} />
+                    </p>
                     <p className="text-xs font-semibold text-brand">{worker.phone}</p>
                     <p className="mt-1 text-[11px] text-slate-500">{draft.categoryName}</p>
                   </div>
@@ -1737,20 +1792,20 @@ export function IndividualBookingFlowPage() {
               ) : activeBooking?.status === 'COMPLETED' ? (
                 <BookingPrimaryButton type="button" onClick={handleOpenReview}>
                   <Star className="h-4 w-4" aria-hidden />
-                  Rate your experience
+                  {reviewDone ? 'Back to home' : 'Rate your experience'}
                 </BookingPrimaryButton>
               ) : null
             ) : activeBooking?.status === 'COMPLETED' && activeBooking?.paymentStatus === 'PAID' ? (
               !reviewOpen ? (
                 <BookingPrimaryButton type="button" onClick={handleOpenReview}>
                   <Star className="h-4 w-4" aria-hidden />
-                  Rate your experience
+                  {reviewDone ? 'Back to home' : 'Rate your experience'}
                 </BookingPrimaryButton>
               ) : null
             ) : activeBooking?.status === 'COMPLETED' ? (
               <BookingPrimaryButton type="button" onClick={handleOpenReview}>
                 <Star className="h-4 w-4" aria-hidden />
-                Rate your experience
+                {reviewDone ? 'Back to home' : 'Rate your experience'}
               </BookingPrimaryButton>
             ) : null}
             {activeBooking?.status !== 'COMPLETED' && step !== 'billing' ? (
@@ -1849,7 +1904,7 @@ export function IndividualBookingFlowPage() {
                       setExtraTimeModalOpen(false)
                       setSelectedExtraSlot(null)
                     } catch (err) {
-                      alert(err.message || 'Failed to add extra time')
+                      alert(friendlyMessage(err, { fallback: 'Failed to add extra time' }))
                     } finally {
                       setAddingExtraTime(false)
                     }
@@ -2110,10 +2165,13 @@ export function IndividualBookingFlowPage() {
                     <FieldLabel>GST Number <span className="text-slate-400 font-normal">(optional)</span></FieldLabel>
                     <input
                       value={draft.gstNumber || ''}
-                      onChange={(e) => syncDraft({ gstNumber: e.target.value })}
-                      placeholder="Enter GST number"
-                      className="w-full rounded-xl border border-slate-200 px-4 py-3 text-sm font-semibold text-black outline-none focus:border-brand focus:ring-1"
+                      onChange={(e) => syncDraft({ gstNumber: normalizeGst(e.target.value) })}
+                      placeholder="e.g. 22AAAAA0000A1Z5"
+                      maxLength={15}
+                      autoCapitalize="characters"
+                      className={`w-full rounded-xl border px-4 py-3 text-sm font-semibold uppercase text-black outline-none focus:ring-1 ${gstError(draft.gstNumber) ? 'border-red-400 focus:border-red-500' : 'border-slate-200 focus:border-brand'}`}
                     />
+                    {gstError(draft.gstNumber) ? <p className="mt-1 text-xs font-medium text-red-600">{gstError(draft.gstNumber)}</p> : null}
                   </motion.div>
                   <motion.div className="mb-4">
                     <FieldLabel>Project Name *</FieldLabel>
@@ -2129,10 +2187,13 @@ export function IndividualBookingFlowPage() {
                     <input
                       type="tel"
                       value={draft.siteContactNumber || ''}
-                      onChange={(e) => syncDraft({ siteContactNumber: e.target.value })}
-                      placeholder="Enter site contact number"
-                      className="w-full rounded-xl border border-slate-200 px-4 py-3 text-sm font-semibold text-black outline-none focus:border-brand focus:ring-1"
+                      onChange={(e) => syncDraft({ siteContactNumber: normalizePhone(e.target.value) })}
+                      placeholder="10-digit mobile number"
+                      inputMode="numeric"
+                      maxLength={10}
+                      className={`w-full rounded-xl border px-4 py-3 text-sm font-semibold text-black outline-none focus:ring-1 ${draft.siteContactNumber && phoneError(draft.siteContactNumber) ? 'border-red-400 focus:border-red-500' : 'border-slate-200 focus:border-brand'}`}
                     />
+                    {draft.siteContactNumber && phoneError(draft.siteContactNumber) ? <p className="mt-1 text-xs font-medium text-red-600">{phoneError(draft.siteContactNumber)}</p> : null}
                   </motion.div>
                   <motion.div className="mb-4">
                     <FieldLabel>Services Required *</FieldLabel>
@@ -2154,12 +2215,25 @@ export function IndividualBookingFlowPage() {
                         <div className="w-32">
                           <input
                             type="number"
+                            inputMode="numeric"
                             min="1"
-                            value={cs.quantity || ''}
+                            max="500"
+                            value={cs.quantity ?? ''}
                             onChange={(e) => {
+                              // Keep the box empty while typing: forcing "1" back in made it impossible to type a
+                              // single-digit number (typing 5 after the forced 1 gave 15, so nothing under 10 worked).
+                              const raw = e.target.value.replace(/\D/g, '').slice(0, 3)
                               const newList = [...(draft.contractorServices?.length ? draft.contractorServices : [{ serviceId: draft.serviceId || draft.categoryId, quantity: draft.quantity || 1 }])]
-                              newList[idx] = { ...newList[idx], quantity: parseInt(e.target.value, 10) || 1 }
+                              newList[idx] = { ...newList[idx], quantity: raw === '' ? '' : Math.min(500, parseInt(raw, 10)) }
                               syncDraft({ contractorServices: newList })
+                            }}
+                            onBlur={() => {
+                              const q = parseInt(cs.quantity, 10)
+                              if (!q || q < 1) {
+                                const newList = [...(draft.contractorServices?.length ? draft.contractorServices : [{ serviceId: draft.serviceId || draft.categoryId, quantity: draft.quantity || 1 }])]
+                                newList[idx] = { ...newList[idx], quantity: 1 }
+                                syncDraft({ contractorServices: newList })
+                              }
                             }}
                             placeholder="No. of Labour"
                             className="w-full rounded-xl border border-slate-200 px-3 py-3 text-sm font-semibold text-black outline-none focus:border-brand focus:ring-1 h-[46px]"

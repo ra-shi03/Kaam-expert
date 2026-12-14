@@ -86,15 +86,6 @@ router.patch(
 )
 
 router.patch(
-  '/penalty',
-  [
-    body('cancellationPenalty').isNumeric().withMessage('Cancellation penalty is required'),
-  ],
-  validateRequest,
-  settings.updateCancellationPenalty,
-)
-
-router.patch(
   '/time-slots',
   [
     body('timeSlots').isArray({ min: 1 }).withMessage('timeSlots must be a non-empty array'),

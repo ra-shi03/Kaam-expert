@@ -164,14 +164,14 @@ export async function sendTestNotification() {
  */
 export async function showForegroundNotification(payload, isBroadcast = false) {
   if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return false
-  const title = payload?.notification?.title || 'KaamExpert Notification'
+  const title = payload?.data?.title || payload?.notification?.title || 'KaamExpert Notification'
   const options = {
-    body: payload?.notification?.body || '',
-    icon: payload?.notification?.icon || '/icon-192.png',
+    body: payload?.data?.body || payload?.notification?.body || '',
+    icon: payload?.data?.icon || payload?.notification?.icon || '/icon-192.png',
     badge: '/favicon.png',
     data: payload?.data,
     tag: String(payload?.data?.bookingId || payload?.data?.type || 'kaamexpert'),
-    renotify: true,
+    renotify: false,
     vibrate: isBroadcast ? [250, 120, 250, 120, 250] : [200, 100, 200],
     requireInteraction: isBroadcast,
   }
@@ -192,12 +192,18 @@ export async function showForegroundNotification(payload, isBroadcast = false) {
 // Setup foreground notification handler (returns unsubscribe function for React cleanup)
 export function setupForegroundNotificationHandler(handler) {
   if (!messaging) return undefined;
-  return onMessage(messaging, (payload) => {
+  return onMessage(messaging, (rawPayload) => {
+    // Web pushes are data-only (title/body in data); rebuild the notification block for the handlers below
+    const payload = rawPayload?.notification || !rawPayload?.data?.title
+      ? rawPayload
+      : { ...rawPayload, notification: { title: rawPayload.data.title, body: rawPayload.data.body || '' } }
     console.log('Foreground message received:', payload);
     const isBroadcast = payload?.data?.type === 'booking_received'
     playNotificationSound({ urgent: isBroadcast });
 
-    showForegroundNotification(payload, isBroadcast)
+    // App is open and visible: the in-app toast / job popup already announces it. Raising a system
+    // notification as well is what made every push show twice.
+    if (document.visibilityState !== 'visible') showForegroundNotification(payload, isBroadcast)
 
     if (handler) {
       handler(payload);

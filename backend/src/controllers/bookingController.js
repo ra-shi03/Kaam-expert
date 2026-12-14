@@ -14,7 +14,8 @@ import { computeOnlineAssignmentShare, creditEarnings, debitBookingWallet, refun
 import { Wallet } from '../models/Wallet.js'
 import { sendNotificationToUser } from '../utils/pushNotificationHelper.js'
 import { notifyAdmins } from '../services/notificationService.js'
-import { emitToAdmins, emitToUser } from '../socket.js'
+import { emitToAdmins, emitToUser, getIo } from '../socket.js'
+import { CANCELLATION_REASONS, CANCELLATION_REASON_LABELS } from '../constants/cancellationReasons.js'
 
 /**
  * Resolve price for a specific slot duration.
@@ -347,7 +348,7 @@ export const calculateBill = asyncHandler(async (req, res) => {
 })
 
 
-export const createBooking = asyncHandler(async (req, res) => {
+const createBookingCore = async (req, res) => {
   const {
     serviceId, type, scheduledAt, timeSlot, endTime,
     locationText, lat, lng, paymentMethod, notes,
@@ -384,6 +385,19 @@ export const createBooking = asyncHandler(async (req, res) => {
     }
   }
 
+  // Double-tap / network-retry guard: an identical open booking created seconds ago is returned instead of a new one
+  const recentDuplicate = await Booking.findOne({
+    userId: req.user._id,
+    status: { $in: ['CREATED', 'BROADCASTING'] },
+    type,
+    'address.locationText': String(locationText).trim(),
+    createdAt: { $gte: new Date(Date.now() - 30 * 1000) },
+    $expr: { $in: [String(serviceId), [{ $toString: '$serviceId' }, { $toString: '$subcategoryId' }]] },
+  })
+  if (recentDuplicate) {
+    return sendSuccess(res, { message: 'Booking already created', statusCode: HTTP_STATUS.OK, data: { booking: recentDuplicate } })
+  }
+
   let service = await LabourService.findById(serviceId)
   if (!service) {
     service = await LabourService.findOne({ subcategoryId: serviceId, isActive: true })
@@ -410,6 +424,19 @@ export const createBooking = asyncHandler(async (req, res) => {
   }
   
   const resolveServiceSlotPrice = (srv) => resolveSlotPrice(srv, durationMinutes, matchingZone)
+
+  if (contractorInfo) {
+    const gst = String(contractorInfo.gstNumber || '').trim().toUpperCase()
+    if (gst && !/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/.test(gst)) {
+      return sendError(res, { message: 'Please enter a valid 15-character GST number.', statusCode: HTTP_STATUS.BAD_REQUEST })
+    }
+    contractorInfo.gstNumber = gst || undefined
+    const sitePhone = String(contractorInfo.siteContactNumber || '').replace(/\D/g, '').replace(/^(91|0)(?=\d{10}$)/, '')
+    if (sitePhone && !/^[6-9]\d{9}$/.test(sitePhone)) {
+      return sendError(res, { message: 'Please enter a valid 10-digit site contact number.', statusCode: HTTP_STATUS.BAD_REQUEST })
+    }
+    if (sitePhone) contractorInfo.siteContactNumber = sitePhone
+  }
 
   let subTotal = 0
   if (contractorInfo && Array.isArray(contractorInfo.services) && contractorInfo.services.length > 0) {
@@ -696,15 +723,40 @@ export const createBooking = asyncHandler(async (req, res) => {
   })
 
   return sendSuccess(res, { message: 'Booking created successfully', statusCode: HTTP_STATUS.CREATED, data: { booking } })
+}
+
+/**
+ * The same person sending the same booking twice (double tap, slow network retry) used to create two or three
+ * identical bookings — and as many "Booking scheduled" notifications — because the second request arrived
+ * before the first had been saved. Identical requests from one user are now processed one after another, so the
+ * duplicate check inside createBookingCore always sees the booking that was just created.
+ */
+const inflightCreates = new Map()
+export const createBooking = asyncHandler(async (req, res) => {
+  const b = req.body || {}
+  const key = JSON.stringify([
+    String(req.user._id), b.serviceId, b.type, b.locationText, b.scheduledAt, b.timeSlot, b.quantity,
+    b.durationMinutes ?? b.hours, b.paymentMethod,
+    (b.contractorInfo?.services || []).map((x) => [x?.serviceId, x?.quantity]),
+  ])
+  const previous = inflightCreates.get(key)
+  if (previous) await previous.catch(() => {})
+  const current = createBookingCore(req, res)
+  inflightCreates.set(key, current)
+  try {
+    return await current
+  } finally {
+    if (inflightCreates.get(key) === current) inflightCreates.delete(key)
+  }
 })
 
 export const getBookingStatus = asyncHandler(async (req, res) => {
   const booking = await Booking.findById(req.params.id)
     .populate('subcategoryId')
     .populate('serviceId').populate('contractorInfo.services.serviceId')
-    .populate('laborId', 'fullName phone profileImageUrl')
+    .populate('laborId', 'fullName phone profileImageUrl gender')
     .populate('userId', 'fullName phone')
-    .populate('assignments.labourId', 'fullName phone profileImageUrl serviceIds labourProfile')
+    .populate('assignments.labourId', 'fullName phone profileImageUrl gender serviceIds labourProfile')
     .lean()
 
   if (!booking) {
@@ -762,10 +814,31 @@ export const getMyBookings = asyncHandler(async (req, res) => {
     .populate('subcategoryId')
     .populate('serviceId').populate('contractorInfo.services.serviceId')
     .populate('userId', 'fullName phone')
-    .populate('laborId', 'fullName phone profileImageUrl')
-    .populate('assignments.labourId', 'fullName phone profileImageUrl serviceIds labourProfile')
+    .populate('laborId', 'fullName phone profileImageUrl gender')
+    .populate('assignments.labourId', 'fullName phone profileImageUrl gender serviceIds labourProfile')
     .sort({ createdAt: -1 })
     .lean()
+
+  // Retry chains: every "Retry search" after an unanswered booking creates a new booking that fails on its own.
+  // Showing all of them looks like duplicate cards, so a FAILED attempt is hidden once the same customer
+  // has booked the same service again afterwards (only the latest attempt stays visible).
+  const RETRY_WINDOW_MS = 3 * 60 * 60 * 1000
+  const idOf = (v) => String(v?._id || v || '')
+  const mine = bookings.filter((b) => idOf(b.userId) === String(_id))
+  const visibleBookings = bookings.filter((b) => {
+    if (b.status !== 'FAILED' || idOf(b.userId) !== String(_id)) return true
+    const t = new Date(b.createdAt).getTime()
+    return !mine.some(
+      (o) =>
+        String(o._id) !== String(b._id) &&
+        idOf(o.serviceId) === idOf(b.serviceId) &&
+        o.type === b.type &&
+        new Date(o.createdAt).getTime() > t &&
+        new Date(o.createdAt).getTime() - t <= RETRY_WINDOW_MS,
+    )
+  })
+  bookings.length = 0
+  bookings.push(...visibleBookings)
 
   bookings.forEach(b => {
     // Hide OTPs if the requesting user is NOT the customer
@@ -1356,9 +1429,9 @@ export const generateMyInvoice = asyncHandler(async (req, res) => {
   const booking = await Booking.findById(id)
     .populate('subcategoryId')
     .populate('serviceId').populate('contractorInfo.services.serviceId')
-    .populate('laborId', 'fullName phone profileImageUrl')
+    .populate('laborId', 'fullName phone profileImageUrl gender')
     .populate('userId', 'fullName phone')
-    .populate('assignments.labourId', 'fullName phone profileImageUrl serviceIds labourProfile')
+    .populate('assignments.labourId', 'fullName phone profileImageUrl gender serviceIds labourProfile')
     .lean()
 
   if (!booking) {
@@ -1366,15 +1439,18 @@ export const generateMyInvoice = asyncHandler(async (req, res) => {
   }
 
   // Ensure it's the user's booking
-  if (String(booking.userId._id || booking.userId) !== String(req.user._id)) {
+  if (!booking.userId || String(booking.userId._id || booking.userId) !== String(req.user._id)) {
     return sendError(res, { message: 'Unauthorized', statusCode: HTTP_STATUS.FORBIDDEN })
   }
 
   let invoice = await Invoice.findOne({ requestId: id }).lean()
+  const isContractorBooking = booking.contractorInfo?.services?.length > 0
 
-  if (!invoice) {
+  // Contractor invoices depend on how many workers completed, so they are recalculated on every view
+  // (a cached copy from an earlier view would show stale amounts after more workers finish).
+  if (!invoice || isContractorBooking) {
     let lines = []
-    if (booking.contractorInfo?.services?.length > 0) {
+    if (isContractorBooking) {
       const services = booking.contractorInfo.services || []
       const assignments = booking.assignments || []
       const bookingHours = booking.duration || booking.hours || 1
@@ -1434,20 +1510,28 @@ export const generateMyInvoice = asyncHandler(async (req, res) => {
       const platformFee = subtotal > 0 ? (booking.platformFee || 0) : 0
       const total = subtotal + gstTotal + platformFee
 
-      invoice = await Invoice.create({
-        invoiceNumber: generateInvoiceNumber(),
-        contractorId: booking.contractorInfo?.services ? booking.userId._id || booking.userId : undefined,
-        requestId: booking._id,
-        type: 'attendance',
-        billingMode: 'postpaid',
-        status: INVOICE_STATUS.ISSUED,
-        lines,
-        subtotal,
-        gstTotal,
-        total,
-        issuedAt: new Date(),
-        dueDate: new Date(Date.now() + 15 * 24 * 60 * 60 * 1000),
-      })
+      if (invoice) {
+        invoice = await Invoice.findByIdAndUpdate(
+          invoice._id,
+          { $set: { lines, subtotal, gstTotal, total } },
+          { new: true },
+        ).lean()
+      } else {
+        invoice = await Invoice.create({
+          invoiceNumber: generateInvoiceNumber(),
+          contractorId: booking.userId._id || booking.userId,
+          requestId: booking._id,
+          type: 'attendance',
+          billingMode: 'postpaid',
+          status: INVOICE_STATUS.ISSUED,
+          lines,
+          subtotal,
+          gstTotal,
+          total,
+          issuedAt: new Date(),
+          dueDate: new Date(Date.now() + 15 * 24 * 60 * 60 * 1000),
+        })
+      }
     } else {
       lines = [
         {
@@ -1488,4 +1572,102 @@ export const generateMyInvoice = asyncHandler(async (req, res) => {
   }
 
   return sendSuccess(res, { data: { invoice, booking }, statusCode: HTTP_STATUS.CREATED })
+})
+
+
+/** Customer / contractor cancels their own booking — only while no worker has accepted it. */
+export const cancelMyBooking = asyncHandler(async (req, res) => {
+  const { id } = req.params
+  const reasonCode = String(req.body?.reasonCode || '').trim().toUpperCase()
+  const reasonText = String(req.body?.reasonText || '').trim().slice(0, 300)
+
+  if (!CANCELLATION_REASONS.some((r) => r.code === reasonCode)) {
+    return sendError(res, { message: 'Please select a reason for cancelling.', statusCode: HTTP_STATUS.BAD_REQUEST, code: 'REASON_REQUIRED' })
+  }
+  if (reasonCode === 'OTHER' && reasonText.length < 3) {
+    return sendError(res, { message: 'Please tell us your reason for cancelling.', statusCode: HTTP_STATUS.BAD_REQUEST, code: 'REASON_TEXT_REQUIRED' })
+  }
+
+  const existing = await Booking.findById(id).select('userId status').lean()
+  if (!existing) return sendError(res, { message: 'Booking not found', statusCode: HTTP_STATUS.NOT_FOUND })
+  if (String(existing.userId) !== String(req.user._id)) {
+    return sendError(res, { message: 'You can only cancel your own bookings.', statusCode: HTTP_STATUS.FORBIDDEN })
+  }
+
+  // Atomic: only succeeds while nobody has accepted — a worker accepting at the same moment cannot be overridden
+  const booking = await Booking.findOneAndUpdate(
+    {
+      _id: id,
+      userId: req.user._id,
+      status: { $in: ['CREATED', 'BROADCASTING'] },
+      laborId: null,
+      'acceptedLabourIds.0': { $exists: false },
+      'assignments.0': { $exists: false },
+    },
+    {
+      $set: {
+        status: 'CANCELLED',
+        cancellation: {
+          cancelledBy: req.user._id,
+          cancelledByRole: req.user.role,
+          reasonCode,
+          reasonText: reasonCode === 'OTHER' ? reasonText : reasonText || undefined,
+          cancelledAt: new Date(),
+        },
+      },
+    },
+    { new: true },
+  )
+
+  if (!booking) {
+    const msg = existing.status === 'CANCELLED'
+      ? 'This booking is already cancelled.'
+      : ['COMPLETED', 'FAILED', 'REFUNDED'].includes(existing.status)
+        ? 'This booking is already closed and cannot be cancelled.'
+        : 'A worker has already accepted this booking, so it can no longer be cancelled.'
+    return sendError(res, { message: msg, statusCode: HTTP_STATUS.CONFLICT, code: 'CANCEL_NOT_ALLOWED' })
+  }
+
+  // Give back wallet money used on this booking
+  if (booking.walletAmountUsed > 0) {
+    await refundBookingWalletUsage(booking._id).catch((err) =>
+      console.error(`[WALLET] Failed to refund cancelled booking ${booking._id}:`, err?.message || err),
+    )
+  }
+  // Money already paid through the gateway has to be refunded by the team
+  const gatewayPaid = booking.paymentStatus === 'PAID' && booking.paymentMethod === 'ONLINE'
+    && Number(booking.totalAmount || 0) > Number(booking.walletAmountUsed || 0)
+  if (gatewayPaid) {
+    await Booking.updateOne({ _id: booking._id }, { $set: { 'cancellation.refundNote': 'Online payment was already made — refund to customer needed' } })
+  }
+
+  const label = CANCELLATION_REASON_LABELS[reasonCode]
+  const jobRef = String(booking._id).slice(-6).toUpperCase()
+  try {
+    emitToAdmins('ADMIN_BOOKINGS_UPDATED', { bookingId: booking._id, action: 'cancelled', status: 'CANCELLED' })
+    emitToUser(booking.userId, 'BOOKING_STATUS_UPDATE', { bookingId: booking._id, status: 'CANCELLED' })
+    // take the job offer off every worker's screen
+    const io = getIo()
+    if (io) io.emit('BOOKING_EXPIRED', { bookingId: booking._id })
+  } catch {
+    /* sockets are best effort */
+  }
+  notifyAdmins({
+    title: 'Booking cancelled by customer',
+    body: `#${jobRef} — ${reasonCode === 'OTHER' ? reasonText : label}`,
+    data: { type: 'booking_cancelled', bookingId: String(booking._id), url: '/admin/bookings' },
+  })
+
+  return sendSuccess(res, {
+    message: gatewayPaid
+      ? 'Booking cancelled. Your online payment will be refunded by our team.'
+      : booking.walletAmountUsed > 0
+        ? 'Booking cancelled. Your wallet amount has been refunded.'
+        : 'Booking cancelled.',
+    data: { booking },
+  })
+})
+
+export const getCancellationReasons = asyncHandler(async (_req, res) => {
+  return sendSuccess(res, { data: { reasons: CANCELLATION_REASONS } })
 })

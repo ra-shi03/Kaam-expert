@@ -32,6 +32,8 @@ router.post(
 )
 
 router.get('/me', booking.getMyBookings)
+router.get('/cancellation-reasons', booking.getCancellationReasons)
+router.post('/:id/cancel', restrictTo(USER_ROLES.CUSTOMER, USER_ROLES.CONTRACTOR), booking.cancelMyBooking)
 router.get('/:id', booking.getBookingStatus)
 
 router.post(

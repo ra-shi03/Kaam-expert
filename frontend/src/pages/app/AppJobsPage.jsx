@@ -31,6 +31,7 @@ import {
   saveJobDemoState,
   subscribeJobDemo,
 } from '../../lib/labourJobDemoStorage.js'
+import { friendlyMessage } from '../../lib/friendlyError.js'
 
 function isApiAssignment(job) {
   return Boolean(job?.requestId) && /^[a-f0-9]{24}$/i.test(String(job.id))
@@ -154,12 +155,12 @@ export function AppJobsPage() {
       navigate(`/app/active-job/${offerId}`)
     } catch (err) {
       if (['LOW_WALLET_BALANCE', 'DUES_LIMIT_REACHED'].includes(err?.code)) {
-        showToast(err.message)
+        showToast(friendlyMessage(err))
         navigate(`/app/wallet?recharge=${Math.max(1, Math.ceil(err.data?.shortfall || 0))}`)
         return
       }
       removeOfferLocal(offerId)
-      showToast(err?.message || 'Failed to accept job. It might have expired.')
+      showToast(friendlyMessage(err, { fallback: 'Failed to accept job. It might have expired.' }))
     }
   }
 

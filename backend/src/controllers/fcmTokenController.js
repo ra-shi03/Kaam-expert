@@ -32,6 +32,18 @@ export const saveToken = asyncHandler(async (req, res) => {
   if (user[field].length > 10) user[field] = user[field].slice(-10)
   user[otherField] = (user[otherField] || []).filter((t) => t !== token)
 
+  // Same browser/device registering a fresh token (token rotation, reinstall, VAPID change) leaves the old
+  // token behind; both would receive every push → duplicates. Drop older tokens of the same device.
+  const ua = String(userAgent).slice(0, 200)
+  const stale = ua
+    ? (user.fcmDevices || []).filter((d) => d.token !== token && d.platform === platform && d.userAgent === ua).map((d) => d.token)
+    : []
+  if (stale.length) {
+    const staleSet = new Set(stale)
+    user.fcmTokens = (user.fcmTokens || []).filter((t) => !staleSet.has(t))
+    user.fcmTokenMobile = (user.fcmTokenMobile || []).filter((t) => !staleSet.has(t))
+  }
+
   user.fcmDevices = (user.fcmDevices || []).filter((d) => d.token !== token)
   user.fcmDevices.push({ token, platform, userAgent: String(userAgent).slice(0, 200), appVersion: String(appVersion).slice(0, 40), updatedAt: new Date() })
   const live = new Set([...(user.fcmTokens || []), ...(user.fcmTokenMobile || [])])

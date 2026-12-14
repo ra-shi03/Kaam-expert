@@ -11,6 +11,7 @@ import {
   fetchAdminMartCategories
 } from '../../../api/adminBuildmartApi.js'
 import { uploadMedia, assetUrlFromUpload } from '../../../api/uploadApi.js'
+import { friendlyMessage } from '../../../lib/friendlyError.js'
 
 export function AdminMartBannersTab() {
   const [banners, setBanners] = useState([])
@@ -78,7 +79,7 @@ export function AdminMartBannersTab() {
       setNewBannerPreview('')
       load()
     } catch (err) {
-      alert(err.message || 'Error creating banner')
+      alert(friendlyMessage(err, { fallback: 'Error creating banner' }))
     } finally {
       setBusy(false)
     }
@@ -113,7 +114,7 @@ export function AdminMartBannersTab() {
       setNewBannerPreview('')
       load()
     } catch (err) {
-      alert(err.message || 'Error updating banner')
+      alert(friendlyMessage(err, { fallback: 'Error updating banner' }))
     } finally {
       setBusy(false)
     }
@@ -126,7 +127,7 @@ export function AdminMartBannersTab() {
       await deleteAdminMartBanner(backendId)
       load()
     } catch (err) {
-      alert(err.message || 'Error deleting banner')
+      alert(friendlyMessage(err, { fallback: 'Error deleting banner' }))
     }
   }
 
@@ -136,7 +137,7 @@ export function AdminMartBannersTab() {
       await patchAdminMartBanner(backendId, { active: !banner.active })
       load()
     } catch (err) {
-      alert(err.message || 'Error updating banner status')
+      alert(friendlyMessage(err, { fallback: 'Error updating banner status' }))
     }
   }
 

@@ -47,6 +47,7 @@ import { broadcastsApi } from '../../../api/broadcastsApi.js'
 import { NotificationList } from '../../../components/app/NotificationList.jsx'
 import { LiveBroadcastOfferCard } from '../../../components/labour/jobs/LiveBroadcastOfferCard.jsx'
 import { buildEarningsGlance } from '../../../lib/labourHomeHelpers.js'
+import { friendlyMessage } from '../../../lib/friendlyError.js'
 
 const TABS = [
   { id: 'all', label: 'All' },
@@ -156,12 +157,12 @@ export function LabourNotificationsPage() {
       navigate(`/app/active-job/${offerId}`)
     } catch (err) {
       if (['LOW_WALLET_BALANCE', 'DUES_LIMIT_REACHED'].includes(err?.code)) {
-        showToast(err.message)
+        showToast(friendlyMessage(err))
         navigate(`/app/wallet?recharge=${Math.max(1, Math.ceil(err.data?.shortfall || 0))}`)
         return
       }
       removeOfferLocal(offerId)
-      showToast(err?.message || 'Failed to accept job. It might have expired.')
+      showToast(friendlyMessage(err, { fallback: 'Failed to accept job. It might have expired.' }))
     }
   }
 

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { X, Loader2, User, Phone, Mail, Building2, MapPin, Briefcase, FileCheck, IndianRupee } from 'lucide-react'
 import { fetchAdminUserById } from '../../../api/adminUsersApi.js'
+import { friendlyMessage } from '../../../lib/friendlyError.js'
 
 export function AdminUserViewModal({ userId, onClose }) {
   const [user, setUser] = useState(null)
@@ -19,7 +20,7 @@ export function AdminUserViewModal({ userId, onClose }) {
       })
       .catch(err => {
         if (!cancelled) {
-          setError(err.message || 'Failed to load user details')
+          setError(friendlyMessage(err, { fallback: 'Failed to load user details' }))
           setLoading(false)
         }
       })

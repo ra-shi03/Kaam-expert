@@ -29,6 +29,7 @@ import {
   Wallet,
 } from 'lucide-react'
 import { BOOT_ROUTES } from '../../constants/bootFlow.js'
+import { SignOutConfirmModal } from '../../components/app/SignOutConfirmModal.jsx'
 import { useAuth } from '../../hooks/useAuth.js'
 import { useReferralProgram } from '../../hooks/useReferralProgram.js'
 import {
@@ -122,6 +123,7 @@ const GENDER_OPTIONS = [
 
 export function AppProfilePage() {
   const { user, token, logout, setBootRole } = useAuth()
+  const [signOutOpen, setSignOutOpen] = useState(false)
   const { showInApp: showReferral } = useReferralProgram()
   const navigate = useNavigate()
   const dispatch = useDispatch()
@@ -276,7 +278,7 @@ export function AppProfilePage() {
       },
       (error) => {
         setIsFetchingLocation(false)
-        setProfileErr(error.message)
+        setProfileErr(error.code === 1 ? 'Location permission is off. Please allow location access and try again.' : 'Could not get your location. Please try again.')
       },
       { enableHighAccuracy: true, timeout: 10_000 }
     )
@@ -395,7 +397,7 @@ export function AppProfilePage() {
         fullName: trimmedName,
         phone: trimmedPhone || undefined,
         email: trimmedEmail || undefined,
-        ...(user?.role === USER_ROLES.LABOUR ? { gender: editGender } : {}),
+        gender: editGender || undefined,
         permanentAddress: editPermanentAddress.trim() || undefined,
         currentLocation: editCurrentLocation.trim() || undefined,
         city: editCity.trim() || undefined,
@@ -436,11 +438,7 @@ export function AppProfilePage() {
     }
   }, [user, dispatch])
 
-  const handleSignOut = async () => {
-    const role = user?.role
-    await logout()
-    navigate(role === USER_ROLES.LABOUR ? '/labours/auth' : '/users/auth', { replace: true })
-  }
+  const handleSignOut = () => setSignOutOpen(true)
 
   const handleDeleteAccount = useCallback(async () => {
     setDeletingAccount(true)
@@ -487,6 +485,7 @@ export function AppProfilePage() {
       initial={reduce ? false : { opacity: 0 }}
       animate={{ opacity: 1 }}
     >
+      <SignOutConfirmModal open={signOutOpen} onClose={() => setSignOutOpen(false)} />
       <motion.section
         initial={reduce ? false : { opacity: 0, y: 10 }}
         animate={{ opacity: 1, y: 0 }}
@@ -764,7 +763,7 @@ export function AppProfilePage() {
                 disabled={savingProfile}
               />
             </div>
-            {user?.role === USER_ROLES.LABOUR ? (
+            {user?.role !== USER_ROLES.ADMIN ? (
               <div>
                 <span className="mb-1.5 block text-xs font-bold uppercase tracking-wide text-slate-600">Gender</span>
                 <div className="grid grid-cols-3 gap-2" role="radiogroup" aria-label="Gender">
@@ -859,7 +858,7 @@ export function AppProfilePage() {
                 </span>
               } 
             />
-            {user?.role === USER_ROLES.LABOUR ? (
+            {user?.role !== USER_ROLES.ADMIN ? (
               <DetailRow
                 icon={Sparkles}
                 label="Gender"

@@ -86,3 +86,22 @@ export function getPublicAppOrigin(preferredWebsite = '') {
 export function buildReferralLink(code, preferredWebsite = '') {
   return `${getPublicAppOrigin(preferredWebsite)}/r/${encodeURIComponent(code)}`
 }
+
+const PLAY_STORE_USER = 'https://play.google.com/store/apps/details?id=com.kaamexpert.user'
+const PLAY_STORE_LABOUR = 'https://play.google.com/store/apps/details?id=com.kaamexpert.labour'
+
+/**
+ * Link people should open to install the app. Workers are sent to the labour app on Google Play;
+ * customers and contractors to the user app. The code travels as the Play "referrer" so the
+ * installed app can pick it up, and the share text also spells the code out for manual entry.
+ * Override with VITE_PLAY_STORE_USER_URL / VITE_PLAY_STORE_LABOUR_URL if the listing changes.
+ */
+export function buildPlayStoreReferralLink(role, code) {
+  const isLabour = role === 'labour'
+  const base = (isLabour
+    ? import.meta.env?.VITE_PLAY_STORE_LABOUR_URL
+    : import.meta.env?.VITE_PLAY_STORE_USER_URL) || (isLabour ? PLAY_STORE_LABOUR : PLAY_STORE_USER)
+  if (!code) return base
+  const sep = base.includes('?') ? '&' : '?'
+  return `${base}${sep}referrer=${encodeURIComponent(`ref=${code}`)}`
+}

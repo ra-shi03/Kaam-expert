@@ -22,6 +22,7 @@ import { adminInitials } from '../lib/formatAdminLastLogin.js'
 import { readAppUserLocation } from '../lib/appUserLocationStorage.js'
 import { AutoLocationFetcher } from '../components/app/AutoLocationFetcher.jsx'
 import { AppUserLocationModal } from '../components/app/AppUserLocationModal.jsx'
+import { SignOutConfirmModal } from '../components/app/SignOutConfirmModal.jsx'
 import { BOOT_ROUTES } from '../constants/bootFlow.js'
 import { APP_HOME_LOCATION, APP_HOME_PATH, hasBookingFlowQuery } from '../lib/bookingFlowNavigation.js'
 
@@ -68,7 +69,8 @@ export function AppShell() {
 function AppShellContent({ kycLocked }) {
   const { pathname, search } = useLocation()
   const navigate = useNavigate()
-  const { logout, user, isGuest } = useAuth()
+  const { user, isGuest } = useAuth()
+  const [signOutOpen, setSignOutOpen] = useState(false)
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [locationModalOpen, setLocationModalOpen] = useState(false)
   const [appLocation, setAppLocation] = useState(() => readAppUserLocation())
@@ -365,15 +367,9 @@ function AppShellContent({ kycLocked }) {
                 ) : (
                   <button
                     type="button"
-                    onClick={async () => {
-                      const role = user?.role
-                      const authGroup = role === USER_ROLES.LABOUR ? 'labours' : 'users'
-                      try {
-                        localStorage.setItem('lc_last_auth_group', authGroup)
-                      } catch {}
+                    onClick={() => {
                       setDrawerOpen(false)
-                      await logout()
-                      navigate(authGroup === 'labours' ? '/labours/auth' : '/users/auth', { replace: true })
+                      setSignOutOpen(true)
                     }}
                     className="mt-2 flex w-full items-center justify-center gap-2 rounded-xl border border-rose-200/90 bg-rose-50 py-3 text-sm font-semibold text-rose-800 shadow-sm transition hover:bg-rose-50/90"
                   >
@@ -386,6 +382,8 @@ function AppShellContent({ kycLocked }) {
           </>
         ) : null}
       </AnimatePresence>
+
+      <SignOutConfirmModal open={signOutOpen} onClose={() => setSignOutOpen(false)} />
 
       <div className="relative z-10 mx-auto flex min-h-dvh w-full max-w-lg flex-col">
         {isIndividualAppHome ? (
@@ -501,7 +499,7 @@ function AppShellContent({ kycLocked }) {
         ) : null}
 
         <main
-          className={`relative z-10 flex-1 px-4 pb-32 ${hideShellHeader
+          className={`relative z-10 flex-1 px-4 pb-[calc(8rem+env(safe-area-inset-bottom,0px))] ${hideShellHeader
             ? 'pt-2'
             : isIndividualAppHome
               ? 'pt-0'

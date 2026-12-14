@@ -78,17 +78,6 @@ export const updateGstPercentage = asyncHandler(async (req, res) => {
   return sendSuccess(res, { message: 'GST percentage updated', data: { settings } })
 })
 
-export const updateCancellationPenalty = asyncHandler(async (req, res) => {
-  const { cancellationPenalty } = req.body
-  let settings = await SystemSetting.findOne({ configKey: 'master_config' })
-  if (!settings) settings = new SystemSetting({ configKey: 'master_config' })
-  
-  if (cancellationPenalty !== undefined) settings.cancellationPenalty = Number(cancellationPenalty)
-  
-  await settings.save()
-  return sendSuccess(res, { message: 'Cancellation penalty updated', data: { settings } })
-})
-
 export const updateTimeSlots = asyncHandler(async (req, res) => {
   const { timeSlots } = req.body
   if (!Array.isArray(timeSlots)) {

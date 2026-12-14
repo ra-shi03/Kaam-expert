@@ -3,6 +3,7 @@ import { Plus, Search, Package, Edit, Trash2, X, PlusCircle, MinusCircle } from 
 import { motion, AnimatePresence } from 'framer-motion'
 import { fetchAdminMartProducts, createAdminMartProduct, updateAdminMartProduct, deleteAdminMartProduct, fetchAdminMartCategories } from '../../../api/adminBuildmartApi.js'
 import { uploadMedia, assetUrlFromUpload } from '../../../api/uploadApi.js'
+import { friendlyMessage } from '../../../lib/friendlyError.js'
 
 export function AdminMartProductsTab() {
   const [products, setProducts] = useState([])
@@ -118,7 +119,7 @@ export function AdminMartProductsTab() {
       setNewProdPreview('')
       load()
     } catch (err) {
-      alert(err.message || 'Error creating product')
+      alert(friendlyMessage(err, { fallback: 'Error creating product' }))
     } finally {
       setBusy(false)
     }
@@ -148,7 +149,7 @@ export function AdminMartProductsTab() {
       setNewProdPreview('')
       load()
     } catch (err) {
-      alert(err.message || 'Error updating product')
+      alert(friendlyMessage(err, { fallback: 'Error updating product' }))
     } finally {
       setBusy(false)
     }
@@ -161,7 +162,7 @@ export function AdminMartProductsTab() {
       setDeleteProd(null)
       load()
     } catch (err) {
-      alert(err.message || 'Error deleting product')
+      alert(friendlyMessage(err, { fallback: 'Error deleting product' }))
     }
   }
 

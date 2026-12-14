@@ -118,7 +118,7 @@ export function LabourKycVideoRecorder({ previewUrl, onRecorded, onClear, disabl
       setError(
         e?.name === 'NotAllowedError' || e?.name === 'SecurityError'
           ? 'Camera permission is required to record KYC video.'
-          : `Could not start camera recording${e?.message ? `: ${e.message}` : '.'}`,
+          : 'Could not start camera recording. Please close other apps using the camera and try again.',
       )
     } finally {
       setStarting(false)

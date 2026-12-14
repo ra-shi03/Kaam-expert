@@ -1,3 +1,4 @@
+import { friendlyMessage } from '../lib/friendlyError.js'
 import { apiClient, apiRequest } from './http.js'
 import { ApiError } from './http.js'
 
@@ -19,7 +20,7 @@ async function wrapUploadCall(requestFn) {
   } catch (e) {
     if (e.isAxiosError) {
       const json = e.response?.data ?? {}
-      const message = typeof json.message === 'string' ? json.message : e.message || 'Upload failed'
+      const message = friendlyMessage(typeof json.message === 'string' ? json.message : e.message, { status: e.response?.status, code: e.code, fallback: 'Upload failed. Please try again.' })
       throw new ApiError(message, {
         status: e.response?.status,
         code: json.code,

@@ -51,6 +51,7 @@ import { enrichDiscoverLabourUi, DEMO_LABOUR_ROWS } from '../../../lib/discoverL
 import { displayBookingsList, loadIndividualBookings } from '../../../lib/individualBookings.js'
 import { buildBookingFlowPath } from '../../../lib/bookingFlowNavigation.js'
 import heroImg from '../../../assets/hero.png'
+import { uniqueById } from '../../../lib/uniqueById.js'
 
 function formatBookingDay(serviceDate) {
   if (!serviceDate) return 'Soon'
@@ -243,7 +244,7 @@ export function IndividualHomeScreen({ user }) {
     bookingsApi.getMyBookings()
       .then((res) => {
         if (!cancelled) {
-          setBookings(res.data?.bookings || [])
+          setBookings(uniqueById(res.data?.bookings))
           setBookingsLoading(false)
         }
       })

@@ -23,6 +23,7 @@ import {
 import { GlassPanel } from '../../components/ui/GlassPanel.jsx'
 import { ADMIN_NAV_SECTIONS } from '../../config/adminNavigation.js'
 import { apiRequest } from '../../api/http.js'
+import { friendlyMessage } from '../../lib/friendlyError.js'
 
 const inr = (n) => '₹' + Number(n || 0).toLocaleString('en-IN')
 
@@ -39,7 +40,7 @@ export function AdminDashboardPage() {
         const res = await apiRequest('/admin/dashboard/stats')
         setStats(res.data)
       } catch (err) {
-        setError(err.message || 'Failed to load dashboard data')
+        setError(friendlyMessage(err, { fallback: 'Failed to load dashboard data' }))
       } finally {
         setLoading(false)
       }

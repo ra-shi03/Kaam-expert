@@ -32,6 +32,7 @@ import { GlassPanel } from '../../components/ui/GlassPanel.jsx'
 import { complaintsApi } from '../../api/complaintsApi.js'
 import { useLegalContent } from '../../hooks/useLegalContent.js'
 import { formatPhone, telHref } from '../../lib/legalContent.js'
+import { friendlyMessage } from '../../lib/friendlyError.js'
 
 const TOPICS_BY_ROLE = {
   [USER_ROLES.CUSTOMER]: [
@@ -265,7 +266,7 @@ export function AppSupportPage() {
       // refresh history if it was loaded
       if (myComplaints !== null) loadMyComplaints()
     } catch (err) {
-      setFormError(err?.message || 'Failed to submit. Please try again.')
+      setFormError(friendlyMessage(err, { fallback: 'Failed to submit. Please try again.' }))
     } finally {
       setSubmitting(false)
     }

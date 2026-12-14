@@ -7,7 +7,7 @@ import { ApiError } from '../../api/http.js'
 import { useAuth } from '../../hooks/useAuth.js'
 import { useReferralProgram } from '../../hooks/useReferralProgram.js'
 import { ROLE_LABELS, USER_ROLES } from '../../constants/userRoles.js'
-import { buildReferralLink } from '../../lib/referralStorage.js'
+import { buildPlayStoreReferralLink } from '../../lib/referralStorage.js'
 import { AppStackScreenHeader } from '../../components/app/AppStackScreenHeader.jsx'
 import { AppSectionHeader } from '../../components/app-ui/layout/AppSectionHeader.jsx'
 import { AppBadge } from '../../components/app-ui/data-display/AppBadge.jsx'
@@ -119,19 +119,19 @@ export function AppReferralPage() {
   }
 
   const program = data?.program
-  const link = data?.code ? buildReferralLink(data.code, referralProgram.website) : ''
+  const link = data?.code ? buildPlayStoreReferralLink(user?.role, data.code) : ''
   const afterJob = program?.rewardTrigger !== 'SIGNUP'
   const shareMessage = data?.code
-    ? `Join me on KaamExpert! Use my code ${data.code} to sign up${
+    ? `Join me on KaamExpert! Download the app from Google Play: ${link}\nUse my referral code ${data.code} when you sign up${
         program?.refereeReward > 0 ? ` and get ₹${program.refereeReward}` : ''
-      }: ${link}`
+      }.`
     : ''
   const canNativeShare = typeof navigator !== 'undefined' && typeof navigator.share === 'function'
   const withdrawable = user?.role === USER_ROLES.LABOUR || user?.role === USER_ROLES.CONTRACTOR
 
   async function handleNativeShare() {
     try {
-      await navigator.share({ title: 'Join KaamExpert', text: shareMessage, url: link })
+      await navigator.share({ title: 'Join KaamExpert', text: shareMessage })
     } catch {
       // user dismissed the share sheet
     }
@@ -192,7 +192,7 @@ export function AppReferralPage() {
                 </p>
               ) : null}
               <CopyRow label="Your referral code" value={data.code} mono />
-              <CopyRow label="Your invite link" value={link} />
+              <CopyRow label="Play Store link" value={link} />
               <div className="grid grid-cols-2 gap-2">
                 <a
                   href={`https://wa.me/?text=${encodeURIComponent(shareMessage)}`}

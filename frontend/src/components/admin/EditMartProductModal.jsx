@@ -3,6 +3,7 @@ import { motion } from 'framer-motion'
 import { X } from 'lucide-react'
 import { createAdminMartProduct, updateAdminMartProduct } from '../../api/adminBuildmartApi.js'
 import { AppPrimaryButton } from '../app/AppPrimaryButton.jsx'
+import { friendlyMessage } from '../../lib/friendlyError.js'
 
 export function EditMartProductModal({ item, open, onClose, onSaved }) {
   const [id, setId] = useState('')
@@ -30,7 +31,7 @@ export function EditMartProductModal({ item, open, onClose, onSaved }) {
       else await createAdminMartProduct({ id, label, brand, categoryId, active })
       onSaved()
     } catch(err) {
-      alert(err.message)
+      alert(friendlyMessage(err))
     } finally {
       setBusy(false)
     }

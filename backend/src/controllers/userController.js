@@ -326,10 +326,17 @@ export const submitLabourKycDocuments = asyncHandler(async (req, res) => {
     await populateLabourCategories(req.user)
   }
 
+  // Open the matching admin roster (labour or contractor tab), already filtered to KYC waiting for review
+  const isContractor = req.user.role === USER_ROLES.CONTRACTOR
   notifyAdmins({
-    title: 'New KYC to review',
-    body: `${req.user.fullName || 'A user'} submitted KYC documents.`,
-    data: { type: 'admin_new_kyc', userId: String(req.user._id), url: '/admin/labour' },
+    title: isContractor ? 'New contractor KYC to review' : 'New KYC to review',
+    body: `${req.user.fullName || (isContractor ? 'A contractor' : 'A user')} submitted KYC documents.`,
+    data: {
+      type: 'admin_new_kyc',
+      userId: String(req.user._id),
+      role: String(req.user.role),
+      url: `/admin/labour?${isContractor ? 'tab=contractor&' : ''}kyc=pending`,
+    },
   })
 
   return sendSuccess(res, {
@@ -409,13 +416,6 @@ function buildSearchOrClause(searchTrim) {
   }
   return { $or: or }
 }
-
-const KYC_PENDING_CONDITIONS = [
-  { labourProfile: { $exists: false } },
-  { 'labourProfile.kycStatus': { $exists: false } },
-  { 'labourProfile.kycStatus': null },
-  { 'labourProfile.kycStatus': KYC_STATUS.PENDING },
-]
 
 function mergeAnd(base, extraClauses) {
   const next = { ...base }
@@ -572,20 +572,28 @@ export const listUsers = asyncHandler(async (req, res) => {
   const lim = Math.min(MAX_PAGE_SIZE, Math.max(1, Number(limit) || 20))
   const skip = (pg - 1) * lim
 
+  // KYC summary tiles for the labour AND contractor tabs (each reads its own profile's kycStatus)
   let labourKycCounts = null
-  if (q.role === USER_ROLES.LABOUR) {
-    const statsBase = { role: USER_ROLES.LABOUR }
+  if (q.role === USER_ROLES.LABOUR || q.role === USER_ROLES.CONTRACTOR) {
+    const profileField = q.role === USER_ROLES.CONTRACTOR ? 'contractorProfile' : 'labourProfile'
+    const pendingConditions = [
+      { [profileField]: { $exists: false } },
+      { [`${profileField}.kycStatus`]: { $exists: false } },
+      { [`${profileField}.kycStatus`]: null },
+      { [`${profileField}.kycStatus`]: KYC_STATUS.PENDING },
+    ]
+    const statsBase = { role: q.role }
     if (q.isActive !== undefined) statsBase.isActive = q.isActive
     if (searchTrim) {
       statsBase.$and = [buildSearchOrClause(searchTrim)]
     }
-    const [pending, verified, failed, labourTotal] = await Promise.all([
-      User.countDocuments(mergeAnd(statsBase, [{ $or: KYC_PENDING_CONDITIONS }])),
-      User.countDocuments(mergeAnd(statsBase, [{ 'labourProfile.kycStatus': KYC_STATUS.VERIFIED }])),
-      User.countDocuments(mergeAnd(statsBase, [{ 'labourProfile.kycStatus': KYC_STATUS.FAILED }])),
+    const [pending, verified, failed, total] = await Promise.all([
+      User.countDocuments(mergeAnd(statsBase, [{ $or: pendingConditions }])),
+      User.countDocuments(mergeAnd(statsBase, [{ [`${profileField}.kycStatus`]: KYC_STATUS.VERIFIED }])),
+      User.countDocuments(mergeAnd(statsBase, [{ [`${profileField}.kycStatus`]: KYC_STATUS.FAILED }])),
       User.countDocuments(statsBase),
     ])
-    labourKycCounts = { pending, verified, failed, total: labourTotal }
+    labourKycCounts = { pending, verified, failed, total }
   }
 
   const [items, total] = await Promise.all([

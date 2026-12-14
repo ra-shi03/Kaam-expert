@@ -7,6 +7,7 @@ import { AppPrimaryButton } from '../../components/app/AppPrimaryButton.jsx'
 import { PipelineTimeline } from '../../components/shared/PipelineTimeline.jsx'
 import { calculateCompletedBookingBill } from '../../lib/completedBillingHelper.js'
 import { formatTime12 } from '../../lib/bookingTimeUtils.js'
+import { cancellationReasonText } from '../../lib/cancellation.js'
 import {
   useGetAdminRequestsQuery,
   useLazyGetAdminRequestByIdQuery,
@@ -498,6 +499,36 @@ function ContractorRequestsTab() {
   )
 }
 
+/** Who cancelled, why and when — shown on cancelled bookings (list + details). */
+function CancellationInfo({ booking, compact = false }) {
+  if (booking?.status !== 'CANCELLED') return null
+  const c = booking.cancellation
+  const who = booking.userId?.fullName || 'Customer'
+  const role = c?.cancelledByRole ? ` (${c.cancelledByRole})` : ''
+  if (!c) {
+    return (
+      <p className="mt-2 text-xs font-semibold text-rose-700">Cancelled — no reason recorded (cancelled before reasons were collected).</p>
+    )
+  }
+  return (
+    <div className={`rounded-xl border border-rose-200 bg-rose-50/70 ${compact ? 'mt-2 px-3 py-2' : 'p-3'}`}>
+      <p className="text-[10px] font-extrabold uppercase tracking-wider text-rose-600">Cancelled by customer</p>
+      <p className="mt-1 text-xs font-bold text-slate-900">
+        {who}{role}{booking.userId?.phone ? ` · ${booking.userId.phone}` : ''}
+      </p>
+      <p className="mt-0.5 text-xs text-slate-700">
+        <span className="font-bold text-slate-500">Reason:</span>{' '}
+        <span className="font-semibold">{cancellationReasonText(booking)}</span>
+        {c.reasonCode === 'OTHER' ? <span className="ml-1 rounded bg-white px-1.5 py-0.5 text-[10px] font-bold text-slate-500 ring-1 ring-slate-200">custom</span> : null}
+      </p>
+      {c.cancelledAt ? (
+        <p className="mt-0.5 text-[11px] font-medium text-slate-500">{new Date(c.cancelledAt).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })}</p>
+      ) : null}
+      {c.refundNote ? <p className="mt-1.5 rounded-lg bg-amber-100 px-2 py-1 text-[11px] font-bold text-amber-800">⚠ {c.refundNote}</p> : null}
+    </div>
+  )
+}
+
 function BookingDetailsModal({ booking, onClose }) {
   if (!booking) return null
 
@@ -615,6 +646,11 @@ function BookingDetailsModal({ booking, onClose }) {
               <p className="text-slate-500 text-xs">Status</p>
               <p className="font-bold text-brand">{booking.status}</p>
             </div>
+            {booking.status === 'CANCELLED' ? (
+              <div className="col-span-2">
+                <CancellationInfo booking={booking} />
+              </div>
+            ) : null}
             <div>
               <p className="text-slate-500 text-xs">Payment Method</p>
               <p className="font-semibold">{booking.paymentMethod}</p>
@@ -1116,6 +1152,7 @@ function BookingsListTab({ type }) {
                       {b.paymentStatus === 'PAID' ? '✓ Paid' : b.paymentStatus === 'REFUNDED' ? 'Refunded' : '⚠ Payment Pending'}
                     </span>
                   </div>
+                  <CancellationInfo booking={b} compact />
                 </div>
                 <div className="flex items-center gap-2 sm:shrink-0 mt-2 sm:mt-0">
                   <button

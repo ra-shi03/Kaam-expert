@@ -1,9 +1,12 @@
 import { Booking } from '../models/Booking.js'
+import '../models/LabourService.js'
+import '../models/LabourSubcategory.js'
 import { User } from '../models/User.js'
 import { Complaint } from '../models/Complaint.js'
 import { PaymentTransaction } from '../models/PaymentTransaction.js'
 import { UserSubscription } from '../models/UserSubscription.js'
 import { USER_ROLES } from '../constants/roles.js'
+import { CANCELLATION_REASON_LABELS } from '../constants/cancellationReasons.js'
 
 export const getDashboardStats = async (req, res) => {
   try {
@@ -16,8 +19,9 @@ export const getDashboardStats = async (req, res) => {
 
     // 2. Booking Stats
     const totalBookings = await Booking.countDocuments()
-    const pendingBookings = await Booking.countDocuments({ status: 'PENDING' })
-    const acceptedBookings = await Booking.countDocuments({ status: 'ACCEPTED' })
+    const pendingBookings = await Booking.countDocuments({ status: { $in: ['CREATED', 'BROADCASTING'] } })
+    const acceptedBookings = await Booking.countDocuments({ status: { $in: ['ACCEPTED', 'ASSIGNED', 'EN_ROUTE', 'STARTED'] } })
+    const failedBookings = await Booking.countDocuments({ status: 'FAILED' })
     const completedBookings = await Booking.countDocuments({ status: 'COMPLETED' })
     const cancelledBookings = await Booking.countDocuments({ status: 'CANCELLED' })
 
@@ -66,7 +70,8 @@ export const getDashboardStats = async (req, res) => {
           pending: pendingBookings,
           accepted: acceptedBookings,
           completed: completedBookings,
-          cancelled: cancelledBookings
+          cancelled: cancelledBookings,
+          failed: failedBookings
         },
         complaints: {
           total: totalComplaints,
@@ -126,11 +131,47 @@ export const getReportsData = async (req, res) => {
         { $project: { _id: 0, date: "$_id", value: "$count" } }
       ]);
     } else if (type === 'bookings') {
-      rows = await Booking.find(dateMatch)
-        .populate('userId', 'phone role')
-        .populate('laborId', 'phone role')
+      const bookingMatch = { ...dateMatch }
+      const statusFilter = String(req.query.status || '').toUpperCase()
+      if (statusFilter && statusFilter !== 'ALL') bookingMatch.status = statusFilter
+      const raw = await Booking.find(bookingMatch)
+        .populate('userId', 'fullName phone role')
+        .populate('laborId', 'fullName phone')
+        .populate('serviceId', 'name')
+        .populate('subcategoryId', 'name')
         .sort({ createdAt: -1 }).skip(skip).limit(limitNum).lean();
-      totalCount = await Booking.countDocuments(dateMatch);
+      totalCount = await Booking.countDocuments(bookingMatch);
+
+      // Flat, human-readable fields so the table and CSV export explain every row
+      rows = raw.map((b) => {
+        const c = b.cancellation
+        let reason = ''
+        let reasonDetail = ''
+        if (b.status === 'FAILED') {
+          reason = b.failureReason || 'No worker accepted (reason not recorded — booked before failure reasons were tracked)'
+          const notified = Number(b.eligibleLabourCount) || 0
+          const declined = Array.isArray(b.rejectedBy) ? b.rejectedBy.length : 0
+          reasonDetail = notified > 0 ? `${notified} worker${notified === 1 ? '' : 's'} notified, ${declined} declined` : 'No workers could be notified'
+        } else if (b.status === 'CANCELLED') {
+          reason = c ? (c.reasonCode === 'OTHER' ? c.reasonText || 'Other' : CANCELLATION_REASON_LABELS[c.reasonCode] || c.reasonText || 'Not specified') : 'Cancelled (no reason recorded)'
+          reasonDetail = c?.cancelledAt ? `Cancelled by ${c.cancelledByRole || 'customer'} on ${new Date(c.cancelledAt).toISOString().slice(0, 16).replace('T', ' ')}` : ''
+        }
+        return {
+          ...b,
+          customerName: b.userId?.fullName || '',
+          customerPhone: b.userId?.phone || '',
+          serviceName: b.contractorInfo?.services?.length
+            ? `${b.contractorInfo.services.length} services (contractor)`
+            : b.serviceId?.name || b.subcategoryId?.name || '',
+          location: b.address?.locationText || '',
+          amount: Number(b.totalAmount) || 0,
+          bookingType: b.type || '',
+          paymentSummary: `${b.paymentMethod || '-'} / ${b.paymentStatus || '-'}`,
+          workerName: b.laborId?.fullName || '',
+          reason,
+          reasonDetail,
+        }
+      })
 
       chartData = await Booking.aggregate([
         { $match: dateMatch },

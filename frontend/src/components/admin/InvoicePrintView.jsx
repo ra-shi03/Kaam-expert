@@ -1,5 +1,5 @@
 import React from 'react'
-import { getBookingTypeInfo, getInvoiceBreakdown } from '../../lib/invoicePdf.js'
+import { getBookingTypeInfo, getContractorInvoiceLines, getContractorSummaryRows, getInvoiceBreakdown } from '../../lib/invoicePdf.js'
 import { useBranding } from '../../context/BrandingContext.jsx'
 
 export default function InvoicePrintView({ data }) {
@@ -16,7 +16,9 @@ export default function InvoicePrintView({ data }) {
     totalAmount,
     walletUsed,
     netPaid,
+    contractor,
   } = getInvoiceBreakdown({ invoice, booking })
+  const adjRows = getContractorSummaryRows(contractor)
 
   const clientName = booking?.userId?.fullName || 'Client'
   const clientEmail = booking?.userId?.email || ''
@@ -132,7 +134,19 @@ export default function InvoicePrintView({ data }) {
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
-            {lines.map((line, idx) => {
+            {contractor?.services?.length
+              ? getContractorInvoiceLines(contractor).map((line, idx) => (
+                  <tr key={`c${idx}`}>
+                    <td className={`py-3.5 px-4 text-sm font-bold ${line.isDeduction ? 'text-red-600' : 'text-slate-900'}`}>{line.description}</td>
+                    <td className="py-3.5 px-4 text-right text-sm text-slate-700">{line.billableUnits}</td>
+                    <td className="py-3.5 px-4 text-right text-sm text-slate-700">₹{Math.round(line.ratePerUnit || 0).toLocaleString('en-IN')}</td>
+                    <td className={`py-3.5 px-4 text-right text-sm font-bold ${line.isDeduction ? 'text-red-600' : 'text-slate-900'}`}>
+                      {line.amount < 0 ? '-' : ''}₹{Math.abs(Math.round(line.amount || 0)).toLocaleString('en-IN')}
+                    </td>
+                  </tr>
+                ))
+              : null}
+            {(contractor?.services?.length ? [] : lines).map((line, idx) => {
               let relevantAssignments = []
               let actualDescription = line.description
 
@@ -172,10 +186,16 @@ export default function InvoicePrintView({ data }) {
         {/* Totals */}
         <div className="flex justify-end">
           <div className="w-full max-w-xs rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-2 text-xs">
+            {adjRows.map((r) => (
+              <div key={r.label} className={`flex justify-between ${r.kind === 'minus' ? 'font-semibold text-red-600' : 'text-slate-600'}`}>
+                <span>{r.label}</span>
+                <span>{r.amount < 0 ? '-' : r.kind === 'plus' ? '+' : ''}₹{Math.abs(Math.round(r.amount)).toLocaleString('en-IN')}</span>
+              </div>
+            ))}
             {discount > 0 ? (
               <>
                 <div className="flex justify-between text-slate-600">
-                  <span>Original Amount</span>
+                  <span>{adjRows.length ? 'Completed Work' : 'Original Amount'}</span>
                   <span className="font-semibold text-slate-900">₹{Math.round(originalAmount).toLocaleString('en-IN')}</span>
                 </div>
                 <div className="flex justify-between font-semibold text-emerald-700">

@@ -7,6 +7,7 @@ import { AppPillTabs } from '../app-ui/navigation/AppPillTabs.jsx'
 import { LegalDocument } from '../legal/LegalDocument.jsx'
 import { LegalSupportView } from '../legal/LegalSupportView.jsx'
 import { AUDIENCES, DEFAULT_COMPANY, legalPath } from '../../lib/legalContent.js'
+import { friendlyMessage } from '../../lib/friendlyError.js'
 
 const ALL_TABS = [
   { id: 'customer', label: 'Customer', audience: 'users' },
@@ -57,7 +58,7 @@ export function AdminPolicyEditor({ type, title, description, roles }) {
         setIsDefault(Boolean(res?.data?.isDefault))
         setUpdatedAt(res?.data?.updatedAt || null)
       })
-      .catch((err) => mounted && setError(err?.message || 'Failed to fetch content.'))
+      .catch((err) => mounted && setError(friendlyMessage(err, { fallback: 'Failed to fetch content.' })))
       .finally(() => mounted && setIsLoading(false))
     return () => {
       mounted = false
@@ -75,7 +76,7 @@ export function AdminPolicyEditor({ type, title, description, roles }) {
       setIsSuccess(true)
       setTimeout(() => setIsSuccess(false), 3000)
     } catch (err) {
-      setError(err?.message || 'Failed to save content.')
+      setError(friendlyMessage(err, { fallback: 'Failed to save content.' }))
     } finally {
       setIsSaving(false)
     }

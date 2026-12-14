@@ -20,6 +20,7 @@ router.post(
 )
 
 router.get('/user/:userId', review.getReviews)
+router.get('/booking/:bookingId/mine', review.getMyBookingReviews)
 
 router.get('/', restrictTo('ADMIN', 'SUPER_ADMIN'), review.getAllReviews)
 

@@ -238,7 +238,7 @@ export async function startBroadcastCycle(bookingId) {
       console.log(`[BROADCAST] Cash booking ${booking._id}: ${walletEligible.length} eligible, ${lowBalance.length} skipped for low wallet (needs ₹${required})`)
       notifyRechargeRequired(lowBalance, fee, required)
       if (walletEligible.length === 0) {
-        await markBookingFailed(booking, 'No laborers in area')
+        await markBookingFailed(booking, 'No laborers with enough wallet balance')
         return
       }
     }
@@ -657,8 +657,25 @@ export async function startBroadcastCycle(bookingId) {
 
 }
 
+/** Machine code + plain-language explanation for every way a search can end without a worker. */
+export const FAILURE_REASONS = {
+  'Invalid location': ['INVALID_LOCATION', "The booking location could not be read, so no workers could be matched"],
+  'No laborers in area': ['NO_WORKERS_IN_AREA', 'No workers are available in the customer\'s area for this service'],
+  'No eligible laborers found (Subscription)': ['NO_SUBSCRIBED_WORKERS', 'Nearby workers have no active subscription, so they could not receive the job'],
+  'No laborers within actual driving radius': ['NO_WORKERS_IN_RADIUS', 'No workers are within driving distance of the location'],
+  'No laborers with enough wallet balance': ['LOW_WORKER_WALLET', "Nearby workers' wallet balance is too low to take this cash job"],
+  Expired: ['EXPIRED', 'Workers were notified but none accepted within the time limit'],
+  'All declined': ['ALL_DECLINED', 'Every notified worker declined the job'],
+  'Search timed out': ['TIMEOUT', 'The search timed out — no worker responded'],
+}
+export function describeFailure(reason) {
+  const [code, text] = FAILURE_REASONS[reason] || ['OTHER', String(reason || 'Unknown reason')]
+  return { failureCode: code, failureReason: text }
+}
+
 export async function markBookingFailed(booking, reason) {
   booking.status = 'FAILED'
+  Object.assign(booking, describeFailure(reason))
   await booking.save()
   if (booking.walletAmountUsed > 0) {
     await refundBookingWalletUsage(booking._id).catch((err) =>

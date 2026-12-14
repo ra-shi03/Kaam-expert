@@ -4,6 +4,7 @@ import { AppPrimaryButton } from '../../components/app/AppPrimaryButton.jsx'
 import { fetchAdminBanners, createAdminBanner, deleteAdminBanner } from '../../api/adminBannersApi.js'
 import { GlassPanel } from '../../components/ui/GlassPanel.jsx'
 import { BANNER_SPECS, matchesBannerRatio } from '../../lib/bannerSpecs.js'
+import { friendlyMessage } from '../../lib/friendlyError.js'
 
 export function AdminBannersPage() {
   const [activeTab, setActiveTab] = useState('APP')
@@ -24,7 +25,7 @@ export function AdminBannersPage() {
       setBanners(res.data?.banners ?? [])
       setError('')
     } catch (e) {
-      setError(e.message || 'Failed to load banners')
+      setError(friendlyMessage(e, { fallback: 'Failed to load banners' }))
     } finally {
       setLoading(false)
     }
@@ -48,7 +49,7 @@ export function AdminBannersPage() {
       await createAdminBanner(formData)
       await loadBanners()
     } catch (err) {
-      setError(err.message || 'Failed to upload banner')
+      setError(friendlyMessage(err, { fallback: 'Failed to upload banner' }))
     } finally {
       setUploading(false)
       if (fileInputRef.current) {
@@ -64,7 +65,7 @@ export function AdminBannersPage() {
       await deleteAdminBanner(id)
       await loadBanners()
     } catch (err) {
-      setError(err.message || 'Failed to delete banner')
+      setError(friendlyMessage(err, { fallback: 'Failed to delete banner' }))
     }
   }
 

@@ -10,6 +10,7 @@ import {
 import { GlassPanel } from '../../components/ui/GlassPanel.jsx'
 import { apiRequest } from '../../api/http.js'
 import { BookingInvoiceModal } from '../../components/app/BookingInvoiceModal.jsx'
+import { friendlyMessage } from '../../lib/friendlyError.js'
 
 const BOOKING_STATUSES = ['ALL', 'CREATED', 'ACCEPTED', 'STARTED', 'COMPLETED', 'CANCELLED']
 
@@ -71,7 +72,7 @@ export function AdminBillingPage() {
         showGenMsg('success', `Invoice ${invoice.invoiceNumber} ready!`)
       }
     } catch (err) {
-      showGenMsg('error', err?.data?.message || err?.message || 'Invoice generation failed')
+      showGenMsg('error', err?.data?.message || friendlyMessage(err, { fallback: 'Invoice generation failed' }))
     } finally {
       setGeneratingId(null)
     }

@@ -119,9 +119,6 @@ export function AdminSettingsPage() {
   const [onlineEnabled, setOnlineEnabled] = useState(true)
 
 
-  // Cancellation Penalty
-  const [cancellationPenalty, setCancellationPenalty] = useState('')
-
   // Subscription Settings
   const [isUserSubscriptionEnabled, setIsUserSubscriptionEnabled] = useState(true)
   const [dailySubscriptionPrice, setDailySubscriptionPrice] = useState('')
@@ -165,11 +162,6 @@ export function AdminSettingsPage() {
             setCategories(res.data.categories)
           }
         }).catch(console.error)
-
-        // Cancellation Penalty
-        if (s.cancellationPenalty != null) {
-          setCancellationPenalty(String(s.cancellationPenalty))
-        }
 
         // Subscription Settings
         if (s.isUserSubscriptionEnabled != null) setIsUserSubscriptionEnabled(s.isUserSubscriptionEnabled)
@@ -610,35 +602,6 @@ export function AdminSettingsPage() {
             onClick={() => handleSave('Payment Modes', adminSettingsApi.updatePaymentModes, { cashEnabled, onlineEnabled })}
           >
             Save Payment Modes
-          </AppPrimaryButton>
-        </SettingsSection>
-
-        {/* Cancellation Penalty */}
-        <SettingsSection
-          icon={AlertTriangle}
-          title="Cancellation Penalty"
-          description="Fixed penalty charged to labourers for cancelling an accepted job"
-          accent="amber-600"
-        >
-          <div>
-            <label className={labelClass}>Penalty Amount (₹)</label>
-            <input
-              className={inputClass + ' mt-1.5'}
-              type="number"
-              min={0}
-              placeholder="e.g. 50"
-              value={cancellationPenalty}
-              onChange={(e) => setCancellationPenalty(e.target.value)}
-            />
-          </div>
-          <AppPrimaryButton
-            type="button"
-            loading={saving === 'Penalty'}
-            onClick={() => handleSave('Penalty', adminSettingsApi.updateCancellationPenalty, {
-              cancellationPenalty: Number(cancellationPenalty),
-            })}
-          >
-            Save Penalty
           </AppPrimaryButton>
         </SettingsSection>
 

@@ -4,7 +4,7 @@ import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import { CheckCircle2, Clock, Download, FileText, Printer, User, X, Zap } from 'lucide-react'
 import InvoicePrintView from '../admin/InvoicePrintView.jsx'
 import { useBranding } from '../../context/BrandingContext.jsx'
-import { downloadInvoicePdf, getBookingTypeInfo, getInvoiceBreakdown } from '../../lib/invoicePdf.js'
+import { downloadInvoicePdf, getBookingTypeInfo, getContractorInvoiceLines, getContractorSummaryRows, getInvoiceBreakdown } from '../../lib/invoicePdf.js'
 
 /**
  * Mobile-friendly invoice receipt modal shown in the customer app when tapping "View Invoice"
@@ -57,7 +57,10 @@ export function BookingInvoiceModal({ data, onClose }) {
     totalAmount,
     walletUsed,
     netPaid,
+    contractor,
   } = getInvoiceBreakdown({ invoice, booking })
+  const displayLines = contractor?.services?.length ? getContractorInvoiceLines(contractor) : invoice?.lines
+  const adjRows = getContractorSummaryRows(contractor)
 
   const handleDownloadPdf = () => {
     downloadInvoicePdf({ invoice, booking, companyInfo })
@@ -190,23 +193,23 @@ export function BookingInvoiceModal({ data, onClose }) {
               </div>
 
               {/* Line Items */}
-              {Array.isArray(invoice?.lines) && invoice.lines.length > 0 ? (
+              {Array.isArray(displayLines) && displayLines.length > 0 ? (
                 <div className="rounded-2xl border border-slate-200/80 overflow-hidden">
                   <div className="bg-slate-50 px-4 py-2 border-b border-slate-100 flex justify-between text-[10px] font-bold uppercase tracking-wider text-slate-500">
                     <span>Item</span>
                     <span>Amount</span>
                   </div>
                   <div className="divide-y divide-slate-100">
-                    {invoice.lines.map((line, i) => (
+                    {displayLines.map((line, i) => (
                       <div key={i} className="flex items-start justify-between gap-3 px-4 py-3 text-xs">
                         <div className="min-w-0">
-                          <p className="font-bold text-slate-800">{line.description}</p>
+                          <p className={`font-bold ${line.isDeduction ? 'text-red-600' : 'text-slate-800'}`}>{line.description}</p>
                           <p className="text-[11px] text-slate-500 mt-0.5">
                             Qty {line.billableUnits || 1} × ₹{Math.round(line.ratePerUnit || 0).toLocaleString('en-IN')}
                           </p>
                         </div>
-                        <span className="shrink-0 font-bold text-slate-900">
-                          ₹{Math.round(line.amount || 0).toLocaleString('en-IN')}
+                        <span className={`shrink-0 font-bold ${line.isDeduction ? 'text-red-600' : 'text-slate-900'}`}>
+                          {line.amount < 0 ? '-' : ''}₹{Math.abs(Math.round(line.amount || 0)).toLocaleString('en-IN')}
                         </span>
                       </div>
                     ))}
@@ -216,10 +219,16 @@ export function BookingInvoiceModal({ data, onClose }) {
 
               {/* Totals */}
               <div className="rounded-2xl border border-slate-200/80 bg-slate-50/70 p-4 space-y-2 text-xs">
+                {adjRows.map((r) => (
+                  <div key={r.label} className={`flex justify-between ${r.kind === 'minus' ? 'font-semibold text-red-600' : 'text-slate-600'}`}>
+                    <span>{r.label}</span>
+                    <span>{r.amount < 0 ? '-' : r.kind === 'plus' ? '+' : ''}₹{Math.abs(Math.round(r.amount)).toLocaleString('en-IN')}</span>
+                  </div>
+                ))}
                 {discount > 0 ? (
                   <>
                     <div className="flex justify-between text-slate-600">
-                      <span>Original Amount</span>
+                      <span>{adjRows.length ? 'Completed Work' : 'Original Amount'}</span>
                       <span className="font-semibold text-slate-900">₹{Math.round(originalAmount).toLocaleString('en-IN')}</span>
                     </div>
                     <div className="flex justify-between text-emerald-700 font-semibold">

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { GlassPanel } from '../../../components/ui/GlassPanel.jsx'
 import { adminSettingsApi, getPublicSettings } from '../../../api/adminSettingsApi.js'
+import { friendlyMessage } from '../../../lib/friendlyError.js'
 
 /** Text labourers see under "Submitted for review" on their KYC screen */
 export function KycReviewMessageCard() {
@@ -28,7 +29,7 @@ export function KycReviewMessageCard() {
       setSaved(value.trim())
       setStatus({ ok: true, text: 'Saved — labourers will see this on their KYC screen.' })
     } catch (err) {
-      setStatus({ ok: false, text: err?.message || 'Could not save message' })
+      setStatus({ ok: false, text: friendlyMessage(err, { fallback: 'Could not save message' }) })
     } finally {
       setBusy(false)
     }

@@ -9,6 +9,7 @@ import { useAuth } from '../../hooks/useAuth.js'
 import { USER_ROLES } from '../../constants/userRoles.js'
 import { AppStackScreenHeader } from '../../components/app/AppStackScreenHeader.jsx'
 import { GlassPanel } from '../../components/ui/GlassPanel.jsx'
+import { uniqueById } from '../../lib/uniqueById.js'
 
 const STATUS_STYLES = {
   CREATED: 'bg-blue-50 text-blue-700 border-blue-200',
@@ -35,7 +36,7 @@ export function MyBookings() {
     bookingsApi.getMyBookings()
       .then((res) => {
         if (cancelled) return
-        setBookings(res.data?.bookings ?? [])
+        setBookings(uniqueById(res.data?.bookings))
       })
       .catch((err) => {
         if (!cancelled) setError(err instanceof ApiError ? err.message : 'Failed to load bookings')
@@ -52,7 +53,7 @@ export function MyBookings() {
     for (const b of bookings) {
       const s = (b.status || '').toUpperCase()
       const isPaid = (b.paymentStatus || '').toUpperCase() === 'PAID'
-      if ((s === 'COMPLETED' && isPaid) || s === 'CANCELLED') {
+      if ((s === 'COMPLETED' && isPaid) || s === 'CANCELLED' || s === 'FAILED') {
         past.push(b)
       } else {
         active.push(b)
@@ -136,7 +137,17 @@ export function MyBookings() {
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ delay: i * 0.04 }}
               >
-                <B2cBookingCard booking={booking} isLabour={isLabour} />
+                <B2cBookingCard
+                  booking={booking}
+                  isLabour={isLabour}
+                  onBookingChange={(updated, opts) => {
+                    if (opts?.refresh) {
+                      bookingsApi.getMyBookings().then((res) => setBookings(uniqueById(res.data?.bookings))).catch(() => {})
+                    } else if (updated) {
+                      setBookings((prev) => prev.map((b) => (b._id === booking._id ? { ...b, ...updated } : b)))
+                    }
+                  }}
+                />
               </motion.div>
             )
           })}

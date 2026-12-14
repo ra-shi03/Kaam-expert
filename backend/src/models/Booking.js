@@ -162,6 +162,19 @@ const bookingSchema = new mongoose.Schema(
       default: 'CREATED',
       index: true,
     },
+    // Why the search failed (set when status becomes FAILED) — shown in admin reports
+    failureCode: { type: String },
+    failureReason: { type: String },
+    // Filled when the customer/contractor cancels before any worker accepted
+    cancellation: {
+      cancelledBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+      cancelledByRole: { type: String },
+      reasonCode: { type: String },
+      reasonText: { type: String, trim: true, maxlength: 300 },
+      cancelledAt: { type: Date },
+      // set when money paid through the gateway (not the wallet) needs a manual refund
+      refundNote: { type: String },
+    },
     // scheduled-job reminders already sent (so the cron never sends them twice)
     reminder60SentAt: { type: Date },
     reminder15SentAt: { type: Date },

@@ -12,6 +12,7 @@ import {
 } from 'lucide-react'
 import { adminComplaintsApi } from '../../api/adminComplaintsApi.js'
 import { GlassPanel } from '../../components/ui/GlassPanel.jsx'
+import { friendlyMessage } from '../../lib/friendlyError.js'
 
 const STATUS_FILTERS = ['ALL', 'OPEN', 'IN_PROGRESS', 'RESOLVED', 'CLOSED']
 const ROLE_FILTERS = ['ALL', 'customer', 'labour', 'contractor']
@@ -58,7 +59,7 @@ function ComplaintCard({ complaint, onUpdate }) {
       onUpdate()
       setOpen(false)
     } catch (e) {
-      setErr(e?.message || 'Failed to update')
+      setErr(friendlyMessage(e, { fallback: 'Failed to update' }))
     } finally {
       setSaving(false)
     }
@@ -213,7 +214,7 @@ export function AdminComplaintsPage() {
       setComplaints(data.complaints ?? data.items ?? [])
       setTotal(data.total ?? (data.complaints ?? data.items ?? []).length)
     } catch (e) {
-      setError(e?.message || 'Failed to load complaints')
+      setError(friendlyMessage(e, { fallback: 'Failed to load complaints' }))
     } finally {
       setLoading(false)
     }

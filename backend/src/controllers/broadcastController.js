@@ -378,7 +378,7 @@ export const rejectBroadcast = asyncHandler(async (req, res) => {
       // Atomic status flips so a labourer accepting at the same moment can't be overwritten
       const failed = await Booking.findOneAndUpdate(
         { _id: booking._id, status: 'BROADCASTING', $or: noAcceptances },
-        { $set: { status: 'FAILED' } },
+        { $set: { status: 'FAILED', failureCode: 'ALL_DECLINED', failureReason: 'Every notified worker declined the job' } },
         { new: true }
       )
       const partial = failed

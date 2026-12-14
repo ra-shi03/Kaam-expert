@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { fetchLabourCategoriesGrouped } from '../api/labourCategoriesApi.js'
 import { getCategoryImageUrl, getGroupImageUrl } from '../lib/labourCategoryDisplay.js'
+import { friendlyMessage } from '../lib/friendlyError.js'
 
 /**
  * Computes real duration slots for a service using admin-configured `durationPricing`,
@@ -143,7 +144,7 @@ export function usePublicCatalog(city = '') {
       .catch((err) => {
         if (!cancelled) {
           setTradeGroups([])
-          setError(err?.message || 'Could not load live services.')
+          setError(friendlyMessage(err, { fallback: 'Could not load live services.' }))
         }
       })
       .finally(() => {

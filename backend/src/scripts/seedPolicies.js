@@ -1,6 +1,7 @@
 import 'dotenv/config'
 import mongoose from 'mongoose'
 import Policy from '../models/Policy.js'
+import { CANCELLATION_POLICY_CONTENT } from '../constants/cancellationPolicyContent.js'
 
 const PRIVACY_POLICY_CONTENT = {
   customer: `Privacy Policy for Customers
@@ -108,38 +109,7 @@ Q: What should I do if I have a dispute on site?
 A: Please contact our support team immediately through the 'Support' section in the app.`,
 }
 
-const CANCELLATION_CONTENT = {
-  customer: `Cancellation Policy for Customers
-
-1. Free Cancellation
-You may cancel a booking free of charge up to 2 hours before the scheduled start time.
-
-2. Late Cancellation Fee
-Cancellations made within 2 hours of the start time may be subject to a nominal cancellation fee to compensate the professional for their time.
-
-3. Professional No-Show
-If the assigned professional does not arrive within the expected timeframe, you may cancel without any penalty and request a full refund if paid in advance.`,
-  contractor: `Cancellation Policy for Contractors
-
-1. Request Cancellation
-You can cancel a workforce request before any team members have been dispatched or accepted the job.
-
-2. Milestone Cancellation
-Once a milestone has begun, cancellations must be mutually agreed upon with the deployed workforce, and payment for completed work is non-refundable.
-
-3. Penalties
-Frequent cancellations of confirmed bookings may affect your contractor rating and visibility on the platform.`,
-  labour: `Cancellation Policy for Labour/Professionals
-
-1. Job Rejection
-You may reject a job assignment before accepting it without penalty.
-
-2. Canceling Accepted Jobs
-If you must cancel an accepted job due to an emergency, please do so as early as possible so a replacement can be found.
-
-3. Excessive Cancellations
-Repeatedly canceling accepted jobs at the last minute may result in a temporary suspension or reduced visibility of your profile to customers.`,
-}
+const CANCELLATION_CONTENT = CANCELLATION_POLICY_CONTENT
 
 const REFUND_CONTENT = {
   customer: `Refund Policy for Customers

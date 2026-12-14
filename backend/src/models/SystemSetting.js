@@ -65,11 +65,6 @@ const systemSettingSchema = new mongoose.Schema(
       min: 0,
       default: 500,
     },
-    cancellationPenalty: {
-      type: Number,
-      min: 0,
-      default: 50,
-    },
     globalBroadcastRadius: {
       type: Number,
       min: 1,

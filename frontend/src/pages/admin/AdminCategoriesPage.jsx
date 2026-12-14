@@ -16,6 +16,7 @@ import { getCategoryImageUrl } from '../../lib/labourCategoryDisplay.js'
 import { UPLOAD_FOLDERS } from '../../constants/uploadFolders.js'
 import { assetUrlFromUpload, uploadMedia } from '../../api/uploadApi.js'
 import { EditCategoryModal } from '../../components/admin/EditCategoryModal.jsx'
+import { friendlyMessage } from '../../lib/friendlyError.js'
 
 function AddCategoryModal({ open, onClose, onSaved, busy, setBusy }) {
   const [name, setName] = useState('')
@@ -78,7 +79,7 @@ function AddCategoryModal({ open, onClose, onSaved, busy, setBusy }) {
       await createAdminLabourCategory(payload)
       onSaved()
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : err.message || 'Could not save category')
+      setError(err instanceof ApiError ? err.message : friendlyMessage(err, { fallback: 'Could not save category' }))
       setBusy(false)
     }
   }

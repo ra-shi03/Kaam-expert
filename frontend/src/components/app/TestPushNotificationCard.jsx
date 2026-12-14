@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react'
 import { Bell, CheckCircle2, AlertCircle, Loader2, Send, ShieldCheck, Sparkles } from 'lucide-react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { sendTestNotification, requestNotificationPermission } from '../../services/pushNotificationService.js'
+import { friendlyMessage } from '../../lib/friendlyError.js'
 
 export function TestPushNotificationCard({ user }) {
   const [loading, setLoading] = useState(false)
@@ -39,7 +40,7 @@ export function TestPushNotificationCard({ user }) {
       }
       setStatus({
         type: 'error',
-        message: err?.message || 'Failed to send test push notification. Please check browser permissions.'
+        message: friendlyMessage(err, { fallback: 'Failed to send test push notification. Please check browser permissions.' })
       })
     } finally {
       setLoading(false)

@@ -17,6 +17,7 @@ import { ApiError } from '../../api/http.js'
 import { AppStackScreenHeader } from '../../components/app/AppStackScreenHeader.jsx'
 import { GlassPanel } from '../../components/ui/GlassPanel.jsx'
 import { useAuth } from '../../hooks/useAuth.js'
+import { friendlyMessage } from '../../lib/friendlyError.js'
 
 const inputClass =
   'w-full rounded-xl border border-slate-200 px-4 py-3 text-sm font-semibold text-slate-900 outline-none transition focus:border-brand focus:ring-2 focus:ring-brand/20'
@@ -335,7 +336,7 @@ export function Checkout() {
       const rzp = new window.Razorpay(options)
       rzp.open()
     } catch (err) {
-      setSubmitError(err instanceof ApiError ? err.message : err.message || 'Booking failed')
+      setSubmitError(err instanceof ApiError ? err.message : friendlyMessage(err, { fallback: 'Booking failed' }))
       setSubmitting(false)
     }
   }, [address, lat, lng, paymentMethod, subcategoryId, subcategoryName, navigate, isGuest, location, scheduledTime, type])

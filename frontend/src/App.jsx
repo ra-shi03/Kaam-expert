@@ -69,15 +69,15 @@ function App() {
           }),
         )
       }
-      if (payload?.notification) {
+      if (payload?.data?.title || payload?.notification) {
         window.dispatchEvent(
           new CustomEvent('kaam-live-notification', {
             detail: {
               _id: payload?.data?.notificationId || null,
               type: payload?.data?.type || 'general',
               data: payload?.data || {},
-              title: payload.notification.title,
-              body: payload.notification.body || '',
+              title: payload?.data?.title || payload.notification?.title,
+              body: payload?.data?.body || payload.notification?.body || '',
               url: payload?.data?.url || payload?.data?.link || '/app',
             },
           }),

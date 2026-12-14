@@ -34,7 +34,7 @@ export function initBroadcastCron() {
         ],
       }
       const stuckBookings = await Booking.find(stuckFilter).select('_id userId quantity acceptedLabourIds walletAmountUsed').lean()
-      const stuck = await Booking.updateMany(stuckFilter, { $set: { status: 'FAILED' } })
+      const stuck = await Booking.updateMany(stuckFilter, { $set: { status: 'FAILED', failureCode: 'TIMEOUT', failureReason: 'The search timed out — no worker responded' } })
       if (stuck.modifiedCount > 0) {
         console.log(`[CRON] Marked ${stuck.modifiedCount} stuck BROADCASTING booking(s) as FAILED`)
         // Refund any applied wallet balance and notify customers
@@ -135,6 +135,8 @@ export function initBroadcastCron() {
                   notifyBookingAccepted(currentBooking, { partial: true, acceptedCount: currentBooking.acceptedLabourIds.length })
                 } else {
                   currentBooking.status = 'FAILED'
+                  currentBooking.failureCode = 'TIMEOUT'
+                  currentBooking.failureReason = 'The search timed out — no worker responded'
                   await currentBooking.save()
                   if (currentBooking.walletAmountUsed > 0) {
                     await refundBookingWalletUsage(currentBooking._id).catch((err) =>

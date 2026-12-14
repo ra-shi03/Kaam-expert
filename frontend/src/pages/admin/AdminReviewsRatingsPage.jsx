@@ -4,6 +4,7 @@ import { AlertCircle, FileText, Loader2, Star, User, Trash2 } from 'lucide-react
 import { reviewsApi } from '../../api/reviewsApi.js'
 import { GlassPanel } from '../../components/ui/GlassPanel.jsx'
 import { AppBadge } from '../../components/app-ui/data-display/AppBadge.jsx'
+import { friendlyMessage } from '../../lib/friendlyError.js'
 
 export function AdminReviewsRatingsPage() {
   const [reviews, setReviews] = useState([])
@@ -23,7 +24,7 @@ export function AdminReviewsRatingsPage() {
         }
       } catch (err) {
         if (!cancelled) {
-          setError(err.message || 'Failed to load reviews')
+          setError(friendlyMessage(err, { fallback: 'Failed to load reviews' }))
         }
       } finally {
         if (!cancelled) {
@@ -47,7 +48,7 @@ export function AdminReviewsRatingsPage() {
       await reviewsApi.deleteReview(id)
       setReviews(prev => prev.filter(r => r._id !== id))
     } catch (err) {
-      alert(err.message || 'Failed to delete review')
+      alert(friendlyMessage(err, { fallback: 'Failed to delete review' }))
     } finally {
       setDeletingId(null)
     }

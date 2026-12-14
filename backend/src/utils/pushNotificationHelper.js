@@ -106,8 +106,14 @@ export async function sendNotificationToUser(userId, payload, includeMobile = tr
       : null
 
     const isBroadcast = type === 'booking_received'
-    const message = {
-      notification: { title: payload.title, body: payload.body },
+    // Web tokens get a DATA-ONLY message: if a `notification` block is present the FCM web SDK shows it
+    // by itself AND our service worker's onBackgroundMessage shows it again → every push appears twice.
+    // The service worker is the single place that displays web pushes (title/body travel in `data`).
+    // Native Android/iOS tokens need the `notification` block so the OS can display it while the app is closed.
+    const webTokenSet = new Set(user.fcmTokens || [])
+    const webTokens = uniqueTokens.filter((t) => webTokenSet.has(t))
+    const nativeTokens = uniqueTokens.filter((t) => !webTokenSet.has(t))
+    const baseMessage = {
       data,
       // Ring with the phone's default notification sound (and vibrate) even when the app is in the background
       android: {
@@ -138,28 +144,54 @@ export async function sendNotificationToUser(userId, payload, includeMobile = tr
           badge: '/favicon.png',
           vibrate: isBroadcast ? [250, 120, 250, 120, 250] : [200, 100, 200],
           requireInteraction: isBroadcast,
-          renotify: true,
           // Same tag per booking: a newer notification replaces the older one instead of stacking
           tag: String(payload.data?.bookingId || type || 'kaamexpert'),
         },
         ...(httpsLink ? { fcmOptions: { link: httpsLink } } : {}),
       },
-      tokens: uniqueTokens,
     }
-    if (payload.icon) message.notification.imageUrl = payload.icon
 
     const messaging = getMessagingClient()
     if (!messaging) throw new Error('Firebase Admin not configured properly')
 
-    const response = await messaging.sendEachForMulticast(message)
+    const batches = []
+    if (webTokens.length) {
+      batches.push({
+        tokens: webTokens,
+        message: {
+          ...baseMessage,
+          data: { ...data, title: String(payload.title || ''), body: String(payload.body || ''), ...(payload.icon ? { icon: String(payload.icon) } : {}) },
+          // Web push has no OS-level notification block; keep only the webpush transport options
+          android: undefined,
+          apns: undefined,
+          // No webpush.notification either: it would make the browser display a second alert by itself
+          webpush: { headers: baseMessage.webpush.headers },
+        },
+      })
+    }
+    if (nativeTokens.length) {
+      const notification = { title: payload.title, body: payload.body }
+      if (payload.icon) notification.imageUrl = payload.icon
+      batches.push({ tokens: nativeTokens, message: { ...baseMessage, notification } })
+    }
+
+    const sent = await Promise.all(
+      batches.map(async (b) => ({ tokens: b.tokens, res: await messaging.sendEachForMulticast({ ...b.message, tokens: b.tokens }) })),
+    )
+    const sentTokens = sent.flatMap((x) => x.tokens)
+    const response = {
+      successCount: sent.reduce((n, x) => n + (x.res.successCount || 0), 0),
+      failureCount: sent.reduce((n, x) => n + (x.res.failureCount || 0), 0),
+      responses: sent.flatMap((x) => x.res.responses || []),
+    }
     // Per-device outcome (used by the test endpoint to show exactly which device failed and why)
-    response.results = (response.responses || []).map((r, i) => ({ token: uniqueTokens[i], ok: !!r.success, error: r.error?.code || null }))
+    response.results = response.responses.map((r, i) => ({ token: sentTokens[i], ok: !!r.success, error: r.error?.code || null }))
     console.log(`Successfully sent: ${response.successCount} messages to user ${userId} (${type})`)
     if (response.failureCount > 0) {
       const reasons = (response.responses || [])
         .filter((r) => !r.success)
         .map((r) => r.error?.code || r.error?.message || 'unknown')
-      const removed = await pruneDeadTokens(userId, uniqueTokens, response.responses || [])
+      const removed = await pruneDeadTokens(userId, sentTokens, response.responses || [])
       console.log(`Failed: ${response.failureCount} messages to user ${userId} (${reasons.join(', ')}); removed ${removed} dead token(s)`)
     }
     return response

@@ -147,7 +147,7 @@ These Terms and Conditions ("Terms") form a legal agreement between you and {{le
 - Online payments are handled by a third-party payment gateway. Failed payments are refunded to the original source as per the gateway's timelines.
 
 ## Cancellation and refunds
-- You can cancel a booking from the app. Cancellation charges may apply depending on how close to the start time you cancel, as shown in the Cancellation Policy within the app.
+- You can cancel a booking from the app, free of charge, until a worker accepts it. Once a worker accepts, it can no longer be cancelled. There is no cancellation charge — see the Cancellation Policy within the app.
 - If we or the worker cancel, or a worker does not arrive, you will be offered a replacement or a full refund of the amount paid online.
 - Approved refunds are returned to the original payment method, usually within 5–7 working days.
 
@@ -206,7 +206,7 @@ You provide services as an independent professional. You are not an employee, ag
 - You are responsible for your own taxes on your earnings.
 
 ## Cancellations and penalties
-Cancelling after accepting, or failing to arrive, affects the customer. Cancellation charges or penalties shown in the app may be applied. Genuine emergencies can be reported to support for review.
+Cancelling after accepting, or failing to arrive, affects the customer. Customers cannot cancel once you accept, so please only accept jobs you can do. Repeated no-shows can reduce your priority or lead to suspension. Genuine emergencies can be reported to support for review.
 
 ## Conduct rules
 - No harassment, abuse, theft, intoxication or violence.
@@ -238,7 +238,7 @@ First check the worker's live status in your booking. If they are late by more t
 Share the start OTP with the worker only when they reach your location and take the before-work photo. After the work is complete and you are satisfied, share the completion OTP. Never share an OTP with anyone else.
 
 ## How do I cancel or reschedule a booking?
-Open My Bookings, select the booking and tap Cancel. Charges depend on how close to the start time you cancel, as shown in the Cancellation Policy.
+Open My Bookings, select the booking and tap Cancel booking, then choose a reason. You can cancel for free until a worker accepts; after that the booking cannot be cancelled. See the Cancellation Policy for details.
 
 ## How long do refunds take?
 Approved refunds go back to your original payment method within 5–7 working days. If it takes longer, contact us with your booking details.
@@ -282,7 +282,10 @@ Email {{email}} with a screenshot and the booking ID. We will check the wallet s
 ## How do I update my profile or delete my account?
 You can edit your details from Profile in the app. To delete your account, write to {{email}} from your registered number once any dues are cleared.`
 
+import { CANCELLATION_POLICY_CONTENT } from './cancellationPolicyContent.js'
+
 export const POLICY_DEFAULTS = {
+  cancellation: CANCELLATION_POLICY_CONTENT,
   privacy: { customer: USER_PRIVACY, labour: LABOUR_PRIVACY },
   terms: { customer: USER_TERMS, labour: LABOUR_TERMS },
   support: { customer: USER_SUPPORT, labour: LABOUR_SUPPORT },

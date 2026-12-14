@@ -30,6 +30,7 @@ import {
 import { GlassPanel } from '../../components/ui/GlassPanel.jsx'
 import { adminLabourSubscriptionsApi } from '../../api/adminLabourSubscriptionsApi.js'
 import { adminSettingsApi } from '../../api/adminSettingsApi.js'
+import { friendlyMessage } from '../../lib/friendlyError.js'
 
 // ─── Toast ─────────────────────────────────────────────────────────────────
 function Toast({ message, variant = 'success' }) {
@@ -264,7 +265,7 @@ function RefundModal({ sub, onClose, onDone }) {
       await adminLabourSubscriptionsApi.processRefund(sub._id, act, note)
       onDone(`Refund ${act}d successfully`)
     } catch (e) {
-      setErr(e?.message || 'Action failed')
+      setErr(friendlyMessage(e, { fallback: 'Action failed' }))
     } finally {
       setLoading(false)
     }
@@ -406,7 +407,7 @@ function SubscriptionPlanModal({ plan, onClose, onDone }) {
       }
       onDone(plan ? 'Plan updated successfully' : 'Plan created successfully')
     } catch (error) {
-      setErr(error.message || 'Failed to save plan')
+      setErr(friendlyMessage(error, { fallback: 'Failed to save plan' }))
     } finally {
       setLoading(false)
     }

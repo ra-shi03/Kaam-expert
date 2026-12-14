@@ -30,6 +30,7 @@ import { uploadMedia, assetUrlFromUpload } from '../../api/uploadApi.js'
 import { UPLOAD_FOLDERS } from '../../constants/uploadFolders.js'
 import { useSocket } from '../../context/SocketContext.jsx'
 import { useSelector } from 'react-redux'
+import { friendlyMessage } from '../../lib/friendlyError.js'
 
 const STATUS_DOT = {
   brand: 'bg-brand',
@@ -199,7 +200,7 @@ export function LabourAssignmentDetailModal({ open, onClose, job, rawJob, assign
       
       if (onRefresh) onRefresh()
     } catch (err) {
-      setErrorMsg(err.message || 'Failed to update status.')
+      setErrorMsg(friendlyMessage(err, { fallback: 'Failed to update status.' }))
     } finally {
       setLoading(false)
     }

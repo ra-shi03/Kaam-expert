@@ -81,3 +81,9 @@ export const deleteReview = asyncHandler(async (req, res) => {
   }
   return sendSuccess(res, { message: 'Review deleted successfully' })
 })
+
+/** GET /reviews/booking/:bookingId/mine — who the signed-in user has already rated for this booking (so the app never asks twice). */
+export const getMyBookingReviews = asyncHandler(async (req, res) => {
+  const reviews = await Review.find({ bookingId: req.params.bookingId, reviewerId: req.user._id }).select('revieweeId').lean()
+  return sendSuccess(res, { data: { revieweeIds: reviews.map((r) => String(r.revieweeId)) } })
+})

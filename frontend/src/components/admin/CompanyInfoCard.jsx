@@ -3,6 +3,7 @@ import { Building2, Check, Loader2 } from 'lucide-react'
 import { adminSettingsApi, getPublicSettings } from '../../api/adminSettingsApi.js'
 import { useBranding } from '../../context/BrandingContext.jsx'
 import { DEFAULT_COMPANY } from '../../lib/legalContent.js'
+import { friendlyMessage } from '../../lib/friendlyError.js'
 
 const FIELDS = [
   { key: 'brandName', label: 'Brand name', hint: 'Shown in headings, e.g. Kaam Expert' },
@@ -45,7 +46,7 @@ export function CompanyInfoCard() {
       setSaved(true)
       setTimeout(() => setSaved(false), 3000)
     } catch (err) {
-      setError(err?.message || 'Could not save company details.')
+      setError(friendlyMessage(err, { fallback: 'Could not save company details.' }))
     } finally {
       setSaving(false)
     }

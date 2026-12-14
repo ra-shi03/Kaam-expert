@@ -1,6 +1,7 @@
 import axios from 'axios'
 import { clearSession } from '../store/slices/authSlice.js'
 import { store } from '../store/index.js'
+import { friendlyMessage } from '../lib/friendlyError.js'
 
 const baseUrl = import.meta.env.VITE_API_URL || 'http://localhost:5005/api/v1'
 
@@ -45,6 +46,9 @@ apiClient.interceptors.response.use(
   (error) => {
     if (axios.isAxiosError(error)) {
       const status = error.response?.status
+      // Never let raw axios/server wording ("Network Error", "Request failed with status code 500") reach the UI
+      const serverMsg = typeof error.response?.data?.message === 'string' ? error.response.data.message : ''
+      error.message = friendlyMessage(serverMsg || error.message, { status, code: error.code })
       const cfg = error.config
       if (status === 401 && cfg && !cfg.skipAuth) {
         const token = store.getState().auth.token
@@ -73,7 +77,8 @@ export async function apiRequest(path, { method = 'GET', body, headers = {}, ski
   } catch (e) {
     if (axios.isAxiosError(e)) {
       const json = e.response?.data ?? {}
-      const message = typeof json.message === 'string' ? json.message : e.message || 'Request failed'
+      // e.message was already made friendly by the response interceptor
+      const message = e.message
       throw new ApiError(message, {
         status: e.response?.status,
         code: json.code,

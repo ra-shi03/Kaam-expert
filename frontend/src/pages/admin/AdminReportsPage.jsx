@@ -21,6 +21,7 @@ export function AdminReportsPage() {
   const [reportsData, setReportsData] = useState({ rows: [], chartData: [], pagination: {} })
   const [loadingReports, setLoadingReports] = useState(false)
   const [page, setPage] = useState(1)
+  const [bookingStatus, setBookingStatus] = useState('ALL')
 
   useEffect(() => {
     loadStats()
@@ -28,7 +29,7 @@ export function AdminReportsPage() {
 
   useEffect(() => {
     loadReportsData()
-  }, [reportType, dateRange.startDate, dateRange.endDate, page])
+  }, [reportType, bookingStatus, dateRange.startDate, dateRange.endDate, page])
 
   const loadStats = async () => {
     try {
@@ -48,6 +49,7 @@ export function AdminReportsPage() {
       setLoadingReports(true)
       const res = await getReportsData({
         type: reportType,
+        ...(reportType === 'bookings' && bookingStatus !== 'ALL' ? { status: bookingStatus } : {}),
         startDate: dateRange.startDate,
         endDate: dateRange.endDate,
         page,
@@ -195,6 +197,19 @@ export function AdminReportsPage() {
               </div>
               <span className="text-lg font-semibold">{stats?.bookings?.cancelled || 0}</span>
             </div>
+
+            <button
+              type="button"
+              onClick={() => { setReportType('bookings'); setBookingStatus('FAILED'); setPage(1) }}
+              className="flex w-full items-center justify-between rounded-xl border border-orange-100 bg-orange-50/60 p-4 text-left transition hover:border-orange-200"
+              title="Show the failed bookings and why they failed"
+            >
+              <span className="flex items-center gap-3">
+                <AlertCircle className="h-5 w-5 text-orange-500" />
+                <span className="font-medium text-gray-700">Failed (no worker found)</span>
+              </span>
+              <span className="text-lg font-semibold">{stats?.bookings?.failed || 0}</span>
+            </button>
           </div>
         </GlassPanel>
 
@@ -267,6 +282,22 @@ export function AdminReportsPage() {
               <option value="users">Users</option>
             </select>
             
+            {reportType === 'bookings' && (
+              <select
+                value={bookingStatus}
+                onChange={(e) => { setBookingStatus(e.target.value); setPage(1); }}
+                className="px-4 py-2 border border-gray-200 rounded-lg bg-white text-sm"
+                aria-label="Filter bookings by status"
+              >
+                <option value="ALL">All statuses</option>
+                <option value="FAILED">Failed</option>
+                <option value="CANCELLED">Cancelled</option>
+                <option value="COMPLETED">Completed</option>
+                <option value="BROADCASTING">Searching</option>
+                <option value="ACCEPTED">Accepted</option>
+              </select>
+            )}
+
             <input
               type="date"
               value={dateRange.startDate}
@@ -331,7 +362,15 @@ export function AdminReportsPage() {
                 <tr>
                   <th className="px-6 py-4 font-medium">Date</th>
                   {reportType === 'users' && <th className="px-6 py-4 font-medium">Phone / Role</th>}
-                  {reportType === 'bookings' && <th className="px-6 py-4 font-medium">Status</th>}
+                  {reportType === 'bookings' && (
+                    <>
+                      <th className="px-6 py-4 font-medium">Customer</th>
+                      <th className="px-6 py-4 font-medium">Service &amp; location</th>
+                      <th className="px-6 py-4 font-medium">Amount / payment</th>
+                      <th className="px-6 py-4 font-medium">Status</th>
+                      <th className="px-6 py-4 font-medium min-w-[16rem]">What happened</th>
+                    </>
+                  )}
                   {reportType === 'revenue' && <th className="px-6 py-4 font-medium">Amount</th>}
                   {reportType === 'revenue' && <th className="px-6 py-4 font-medium">Status</th>}
                   <th className="px-6 py-4 font-medium text-right">ID</th>
@@ -340,7 +379,10 @@ export function AdminReportsPage() {
               <tbody className="divide-y divide-gray-100">
                 {reportsData.rows?.map((row, idx) => (
                   <tr key={idx} className="hover:bg-gray-50/50">
-                    <td className="px-6 py-4">{format(new Date(row.createdAt), 'dd MMM yyyy')}</td>
+                    <td className="px-6 py-4 whitespace-nowrap">
+                      {format(new Date(row.createdAt), 'dd MMM yyyy')}
+                      {reportType === 'bookings' && <div className="text-xs text-gray-400">{format(new Date(row.createdAt), 'hh:mm a')}</div>}
+                    </td>
                     {reportType === 'users' && (
                       <td className="px-6 py-4">
                         <div className="font-medium text-gray-900">{row.phone}</div>
@@ -348,15 +390,45 @@ export function AdminReportsPage() {
                       </td>
                     )}
                     {reportType === 'bookings' && (
-                      <td className="px-6 py-4">
-                        <span className={`px-2.5 py-1 rounded-full text-xs font-medium ${
-                          row.status === 'COMPLETED' ? 'bg-green-100 text-green-700' :
-                          row.status === 'CANCELLED' ? 'bg-red-100 text-red-700' :
-                          'bg-orange-100 text-orange-700'
-                        }`}>
-                          {row.status}
-                        </span>
-                      </td>
+                      <>
+                        <td className="px-6 py-4">
+                          <div className="font-medium text-gray-900">{row.customerName || 'Unknown'}</div>
+                          <div className="text-xs text-gray-400">{row.customerPhone}{row.userId?.role ? ` · ${row.userId.role}` : ''}</div>
+                        </td>
+                        <td className="px-6 py-4 max-w-[16rem]">
+                          <div className="font-medium text-gray-900 truncate">{row.serviceName || '—'}</div>
+                          <div className="text-xs text-gray-400 truncate" title={row.location}>{row.location || 'No location'}</div>
+                          <div className="text-[10px] uppercase tracking-wide text-gray-400">{row.bookingType}</div>
+                        </td>
+                        <td className="px-6 py-4 whitespace-nowrap">
+                          <div className="font-medium text-gray-900">₹{Math.round(row.amount || 0).toLocaleString('en-IN')}</div>
+                          <div className="text-xs text-gray-400">{row.paymentSummary}</div>
+                        </td>
+                        <td className="px-6 py-4">
+                          <span className={`px-2.5 py-1 rounded-full text-xs font-medium ${
+                            row.status === 'COMPLETED' ? 'bg-green-100 text-green-700' :
+                            row.status === 'CANCELLED' ? 'bg-red-100 text-red-700' :
+                            'bg-orange-100 text-orange-700'
+                          }`}>
+                            {row.status}
+                          </span>
+                        </td>
+                        <td className="px-6 py-4 min-w-[16rem] max-w-[22rem]">
+                          {row.reason ? (
+                            <>
+                              <div className={`text-xs font-bold uppercase tracking-wide ${row.status === 'FAILED' ? 'text-orange-600' : 'text-red-600'}`}>
+                                {row.status === 'FAILED' ? 'Why it failed' : 'Cancel reason'}
+                              </div>
+                              <div className="mt-0.5 text-sm font-medium text-gray-800 whitespace-normal">{row.reason}</div>
+                              {row.reasonDetail ? <div className="mt-0.5 text-xs text-gray-400 whitespace-normal">{row.reasonDetail}</div> : null}
+                            </>
+                          ) : (
+                            <span className="text-xs text-gray-400">
+                              {row.workerName ? `Worker: ${row.workerName}` : '—'}
+                            </span>
+                          )}
+                        </td>
+                      </>
                     )}
                     {reportType === 'revenue' && (
                       <td className="px-6 py-4 font-medium text-gray-900">₹{row.amount}</td>
@@ -370,12 +442,12 @@ export function AdminReportsPage() {
                         </span>
                       </td>
                     )}
-                    <td className="px-6 py-4 text-right text-gray-400 font-mono text-xs">{row._id}</td>
+                    <td className="px-6 py-4 text-right text-gray-400 font-mono text-xs" title={row._id}>{reportType === 'bookings' ? `#${String(row._id).slice(-6).toUpperCase()}` : row._id}</td>
                   </tr>
                 ))}
                 {(!reportsData.rows || reportsData.rows.length === 0) && !loadingReports && (
                   <tr>
-                    <td colSpan="5" className="px-6 py-8 text-center text-gray-500">No data found for the selected period.</td>
+                    <td colSpan="9" className="px-6 py-8 text-center text-gray-500">No data found for the selected period.</td>
                   </tr>
                 )}
               </tbody>

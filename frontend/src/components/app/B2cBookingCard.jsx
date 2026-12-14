@@ -1,12 +1,16 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useSelector } from 'react-redux'
-import { Calendar, CreditCard, MapPin, User, Loader2, Plus, Clock, CheckCircle, FileText, ChevronRight } from 'lucide-react'
+import { Calendar, CreditCard, MapPin, User, Loader2, Plus, Clock, CheckCircle, FileText, ChevronRight, XCircle, Info } from 'lucide-react'
 import { GlassPanel } from '../ui/GlassPanel.jsx'
 import { BookingInvoiceModal } from './BookingInvoiceModal.jsx'
 import { bookingsApi } from '../../api/bookingsApi.js'
 import { getLabourBookingShare, getWorkerBookingStatus } from '../../lib/bookingLabourShare.js'
 import { calculateEndTime, formatTime12 } from '../../lib/bookingTimeUtils.js'
+import { friendlyMessage } from '../../lib/friendlyError.js'
+import { genderText } from './GenderBadge.jsx'
+import { CancelBookingSheet } from './CancelBookingSheet.jsx'
+import { canCancelBooking, cancellationReasonText, isCancelLocked } from '../../lib/cancellation.js'
 
 const STATUS_STYLES = {
   CREATED: 'bg-amber-100 text-amber-800 border-amber-200',
@@ -16,9 +20,10 @@ const STATUS_STYLES = {
   PAYMENT_PENDING: 'bg-amber-100 text-amber-800 border-amber-200',
   COMPLETED: 'bg-emerald-100 text-emerald-800 border-emerald-200',
   CANCELLED: 'bg-rose-100 text-rose-800 border-rose-200',
+  FAILED: 'bg-slate-100 text-slate-700 border-slate-200',
 }
 
-export function B2cBookingCard({ booking, isLabour }) {
+export function B2cBookingCard({ booking, isLabour, onBookingChange }) {
   const navigate = useNavigate()
   const authUser = useSelector((state) => state.auth.user)
   const status = isLabour
@@ -30,6 +35,7 @@ export function B2cBookingCard({ booking, isLabour }) {
   if (status === 'COMPLETED' && !isPaid) {
     displayStatus = 'PAYMENT_PENDING'
   }
+  const statusLabel = displayStatus === 'FAILED' ? 'NO WORKER FOUND' : displayStatus.replace('_', ' ')
   
   const subcategory = typeof booking.subcategoryId === 'object' ? booking.subcategoryId : null
   const isActive = (status !== 'COMPLETED' || !isPaid) && status !== 'CANCELLED'
@@ -43,6 +49,9 @@ export function B2cBookingCard({ booking, isLabour }) {
   const [successModalOpen, setSuccessModalOpen] = useState(false)
   const [loadingInvoice, setLoadingInvoice] = useState(false)
   const [invoiceData, setInvoiceData] = useState(null)
+  const [cancelOpen, setCancelOpen] = useState(false)
+  const showCancel = !isLabour && canCancelBooking(booking)
+  const cancelLocked = !isLabour && isCancelLocked(booking)
 
   const handleOpenInvoice = async (e) => {
     e?.stopPropagation()
@@ -53,7 +62,7 @@ export function B2cBookingCard({ booking, isLabour }) {
         setInvoiceData({ invoice: res.data.invoice, booking: res.data.booking })
       }
     } catch (err) {
-      alert(err?.message || 'Unable to load invoice right now')
+      alert(friendlyMessage(err, { fallback: 'Unable to load invoice right now' }))
     } finally {
       setLoadingInvoice(false)
     }
@@ -81,7 +90,7 @@ export function B2cBookingCard({ booking, isLabour }) {
           <div className="min-w-0 flex-1 pr-3">
             <div className="flex items-center gap-2 mb-1.5 flex-wrap">
               <span className={`rounded-full border px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider shadow-sm ${STATUS_STYLES[displayStatus] || 'bg-slate-50 text-slate-600 border-slate-200'}`}>
-                {displayStatus.replace('_', ' ')}
+                {statusLabel}
               </span>
               {booking.type && !isPaid && (
                 <>
@@ -189,7 +198,7 @@ export function B2cBookingCard({ booking, isLabour }) {
                           <span className="text-[10px] uppercase font-bold text-slate-400">Professional{profNum}</span>
                           <span className={`font-bold leading-tight ${assignment ? 'text-slate-800' : 'text-slate-400'}`}>
                             {assignment 
-                              ? `${assignment.labourId?.fullName || assignment.labourId?.name || 'Assigned'} ${assignment.labourId?.phone ? `• ${assignment.labourId.phone}` : ''}`
+                              ? `${assignment.labourId?.fullName || assignment.labourId?.name || 'Assigned'}${genderText(assignment.labourId?.gender) ? ` (${genderText(assignment.labourId.gender)})` : ''} ${assignment.labourId?.phone ? `• ${assignment.labourId.phone}` : ''}`
                               : 'Pending Acceptance'}
                           </span>
                         </div>
@@ -243,7 +252,7 @@ export function B2cBookingCard({ booking, isLabour }) {
                 <div className="flex flex-col">
                   <span className="text-[10px] uppercase font-bold text-slate-400">Professional</span>
                   <span className="font-bold leading-tight text-slate-800">
-                    {`${booking.laborId?.fullName || booking.laborId?.name || 'Assigned'} ${booking.laborId?.phone ? `• ${booking.laborId.phone}` : ''}`}
+                    {`${booking.laborId?.fullName || booking.laborId?.name || 'Assigned'}${genderText(booking.laborId?.gender) ? ` (${genderText(booking.laborId.gender)})` : ''} ${booking.laborId?.phone ? `• ${booking.laborId.phone}` : ''}`}
                   </span>
                 </div>
               </div>
@@ -335,8 +344,44 @@ export function B2cBookingCard({ booking, isLabour }) {
             )
           )}
         </div>
+
+        {/* Cancel — allowed only until a worker accepts */}
+        {showCancel ? (
+          <div className="border-t border-slate-100/80 bg-white px-4 pb-4 pt-3">
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation()
+                setCancelOpen(true)
+              }}
+              className="flex w-full items-center justify-center gap-2 rounded-xl border border-rose-200 bg-rose-50/60 py-2.5 text-xs font-extrabold text-rose-600 transition hover:bg-rose-100 active:scale-[0.98]"
+            >
+              <XCircle className="h-4 w-4" aria-hidden />
+              Cancel booking
+            </button>
+            <p className="mt-1.5 text-center text-[10px] font-medium text-slate-400">Free to cancel until a worker accepts</p>
+          </div>
+        ) : cancelLocked && ['ACCEPTED', 'ASSIGNED', 'EN_ROUTE', 'STARTED'].includes(status) ? (
+          <div className="flex items-center gap-2 border-t border-slate-100/80 bg-slate-50/70 px-4 py-2.5 text-[11px] font-medium text-slate-500">
+            <Info className="h-3.5 w-3.5 shrink-0 text-slate-400" aria-hidden />
+            A worker has accepted, so this booking can no longer be cancelled.
+          </div>
+        ) : null}
+        {status === 'CANCELLED' && booking.cancellation ? (
+          <div className="border-t border-rose-100 bg-rose-50/60 px-4 py-3 text-xs">
+            <p className="font-extrabold text-rose-700">Cancelled by you</p>
+            <p className="mt-0.5 font-medium text-rose-600/90">Reason: {cancellationReasonText(booking)}</p>
+          </div>
+        ) : null}
       </div>
     </GlassPanel>
+
+    <CancelBookingSheet
+      booking={booking}
+      open={cancelOpen}
+      onClose={() => setCancelOpen(false)}
+      onCancelled={(updated, opts) => onBookingChange?.(updated, opts)}
+    />
 
     {/* Extra Time Slot Selection Modal */}
     {slotModalTarget && (
@@ -434,7 +479,7 @@ export function B2cBookingCard({ booking, isLabour }) {
                     setSuccessModalOpen(true)
                   }
                 } catch (err) {
-                  alert(err.message || 'Failed to add extra time')
+                  alert(friendlyMessage(err, { fallback: 'Failed to add extra time' }))
                 } finally {
                   setLoadingTime(null)
                 }

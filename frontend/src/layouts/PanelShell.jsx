@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom'
+import { Link, NavLink, useLocation } from 'react-router-dom'
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import { LogOut, Menu, Sparkles, X } from 'lucide-react'
 import { useAuth } from '../hooks/useAuth.js'
@@ -9,7 +9,7 @@ import { appSpring } from '../components/app/appMotion.js'
 import { GlassPanel } from '../components/ui/GlassPanel.jsx'
 import { AppBottomNav } from '../components/app-ui/navigation/AppBottomNav.jsx'
 import { AppBadge } from '../components/app-ui/data-display/AppBadge.jsx'
-import { USER_ROLES } from '../constants/userRoles.js'
+import { SignOutConfirmModal } from '../components/app/SignOutConfirmModal.jsx'
 import { adminInitials } from '../lib/formatAdminLastLogin.js'
 
 export function PanelShell({
@@ -23,9 +23,9 @@ export function PanelShell({
   accentClass = '',
 }) {
   const { pathname } = useLocation()
-  const navigate = useNavigate()
-  const { logout, user } = useAuth()
+  const { user } = useAuth()
   const [drawerOpen, setDrawerOpen] = useState(false)
+  const [signOutOpen, setSignOutOpen] = useState(false)
   const reduce = useReducedMotion()
 
   const title = getTitle(pathname)
@@ -134,15 +134,9 @@ export function PanelShell({
               <div className="border-t border-slate-200/70 p-3">
                 <button
                   type="button"
-                  onClick={async () => {
-                    const role = user?.role
-                    const authGroup = role === USER_ROLES.LABOUR ? 'labours' : 'users'
-                    try {
-                      localStorage.setItem('lc_last_auth_group', authGroup)
-                    } catch {}
+                  onClick={() => {
                     setDrawerOpen(false)
-                    await logout()
-                    navigate(authGroup === 'labours' ? '/labours/auth' : '/users/auth', { replace: true })
+                    setSignOutOpen(true)
                   }}
                   className="mt-2 flex w-full items-center justify-center gap-2 rounded-xl border border-rose-200/90 bg-rose-50 py-3 text-sm font-semibold text-rose-800"
                 >
@@ -154,6 +148,8 @@ export function PanelShell({
           </>
         ) : null}
       </AnimatePresence>
+
+      <SignOutConfirmModal open={signOutOpen} onClose={() => setSignOutOpen(false)} />
 
       <div className="relative z-10 mx-auto flex min-h-dvh w-full max-w-lg flex-col print:min-h-0 print:block">
         {!hideShellHeader ? (

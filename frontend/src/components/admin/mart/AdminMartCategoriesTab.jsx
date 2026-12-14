@@ -5,6 +5,7 @@ import { motion, AnimatePresence } from 'framer-motion'
 import { GlassPanel } from '../../ui/GlassPanel.jsx'
 import { uploadMedia, assetUrlFromUpload } from '../../../api/uploadApi.js'
 import { fetchAdminMartCategories, createAdminMartCategory, deleteAdminMartCategory, updateAdminMartCategory } from '../../../api/adminBuildmartApi.js'
+import { friendlyMessage } from '../../../lib/friendlyError.js'
 
 export function AdminMartCategoriesTab() {
   const [categories, setCategories] = useState([])
@@ -56,7 +57,7 @@ export function AdminMartCategoriesTab() {
       setNewCatPreview('')
       load()
     } catch(err) {
-      alert(err.message || 'Error creating category')
+      alert(friendlyMessage(err, { fallback: 'Error creating category' }))
     } finally {
       setBusy(false)
     }
@@ -77,7 +78,7 @@ export function AdminMartCategoriesTab() {
       setNewCatPreview('')
       load()
     } catch(err) {
-      alert(err.message || 'Error updating category')
+      alert(friendlyMessage(err, { fallback: 'Error updating category' }))
     } finally {
       setBusy(false)
     }
@@ -89,7 +90,7 @@ export function AdminMartCategoriesTab() {
       setDeleteCat(null)
       load()
     } catch (err) {
-      alert(err.message || 'Error deleting category')
+      alert(friendlyMessage(err, { fallback: 'Error deleting category' }))
     }
   }
 

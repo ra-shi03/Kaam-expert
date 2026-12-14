@@ -62,6 +62,7 @@ import { updateLabourSchedule } from '../../../api/userLabourApi.js'
 import { readWalletState, subscribeWallet } from '../../../lib/labourWalletStorage.js'
 import {
   buildEarningsGlance,
+  buildMapQuery,
   buildUpcomingSchedule,
   formatInrFromPaise,
   LABOUR_EMERGENCY_PHONE,
@@ -79,6 +80,7 @@ import {
 import { getLabourBookingShare, getWorkerBookingStatus } from '../../../lib/bookingLabourShare.js'
 import { useNotifications } from '../../../hooks/useNotifications.js'
 import { useBranding } from '../../../context/BrandingContext.jsx'
+import { friendlyMessage } from '../../../lib/friendlyError.js'
 
 function getTimeGreeting() {
   const h = new Date().getHours()
@@ -313,7 +315,7 @@ export function LabourHomeScreen({ user }) {
         shiftLabel: todayBooking.durationKind === 'full_day' ? 'Full day shift' : 'Job',
         rateLabel: `${formatInrFromPaise(Math.round(getLabourBookingShare(todayBooking, user?._id) * 100))} payout`,
         contractor: todayBooking.userId?.name || 'Customer',
-        mapQuery: `${todayBooking.address?.coordinates?.coordinates[1]},${todayBooking.address?.coordinates?.coordinates[0]}`,
+        mapQuery: buildMapQuery(todayBooking),
         facilities: ['Water', 'Rest area'],
         supervisor: todayBooking.userId?.name || 'Customer',
         supervisorPhone: todayBooking.userId?.phone || '',
@@ -389,12 +391,12 @@ export function LabourHomeScreen({ user }) {
     } catch (err) {
       // Wallet can't cover the cash-job fee (or dues are too high): keep the offer and go recharge
       if (['LOW_WALLET_BALANCE', 'DUES_LIMIT_REACHED'].includes(err?.code)) {
-        showToast(err.message)
+        showToast(friendlyMessage(err))
         navigate(`/app/wallet?recharge=${Math.max(1, Math.ceil(err.data?.shortfall || 0))}`)
         return
       }
       removeOfferLocal(offerId)
-      showToast(err.message || 'Failed to accept job. It might have expired.')
+      showToast(friendlyMessage(err, { fallback: 'Failed to accept job. It might have expired.' }))
     }
   }
 
@@ -742,7 +744,7 @@ export function LabourHomeScreen({ user }) {
                         showToast('Time schedule saved successfully')
                         setTimeManagementOpen(false)
                       } catch (err) {
-                        showToast(err?.message || 'Failed to save schedule')
+                        showToast(friendlyMessage(err, { fallback: 'Failed to save schedule' }))
                       }
                     }}
                     className="mt-5 w-full py-3.5 text-sm shadow-lg shadow-brand/25"

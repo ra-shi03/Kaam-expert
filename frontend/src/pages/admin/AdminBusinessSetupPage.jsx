@@ -23,6 +23,7 @@ import { GlassPanel } from '../../components/ui/GlassPanel.jsx'
 import { AppPrimaryButton } from '../../components/app/AppPrimaryButton.jsx'
 import { AppModal } from '../../components/app-ui/feedback/AppModal.jsx'
 import { AppButton } from '../../components/app-ui/buttons/AppButton.jsx'
+import { friendlyMessage } from '../../lib/friendlyError.js'
 
 const TABS = [
   { id: 'info', label: 'Business Info', icon: Building2 },
@@ -102,7 +103,7 @@ export function AdminBusinessSetupPage() {
       await refreshBranding()
       showNotice('success', 'Business setup saved and synced across invoices & website')
     } catch (err) {
-      showNotice('error', err instanceof ApiError ? err.message : err?.message || 'Failed to save business setup')
+      showNotice('error', err instanceof ApiError ? err.message : friendlyMessage(err, { fallback: 'Failed to save business setup' }))
     } finally {
       setSaving(false)
     }

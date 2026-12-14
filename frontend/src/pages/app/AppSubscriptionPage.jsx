@@ -16,6 +16,7 @@ import {
 import { useNavigate } from 'react-router-dom'
 import { userSubscriptionApi } from '../../api/userSubscriptionApi'
 import { useSelector } from 'react-redux'
+import { friendlyMessage } from '../../lib/friendlyError.js'
 
 function Toast({ message, variant = 'success' }) {
   if (!message) return null
@@ -178,7 +179,7 @@ export function AppSubscriptionPage() {
       rzp.on('payment.failed', (r) => showToast(r.error.description || 'Payment failed', 'error'))
       rzp.open()
     } catch (err) {
-      showToast(err?.response?.data?.message || err?.message || 'Could not start payment', 'error')
+      showToast(err?.response?.data?.message || friendlyMessage(err, { fallback: 'Could not start payment' }), 'error')
     } finally {
       setProcessing(false)
     }

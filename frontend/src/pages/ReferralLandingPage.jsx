@@ -8,6 +8,7 @@ import { useBranding } from '../context/BrandingContext.jsx'
 import { USER_ROLES } from '../constants/userRoles.js'
 import { getRoleHomePath } from '../lib/roleHomePath.js'
 import { normalizeReferralCode, savePendingReferralCode } from '../lib/referralStorage.js'
+import { friendlyMessage } from '../lib/friendlyError.js'
 
 function JoinCard({ to, state, icon: Icon, title, desc, highlighted }) {
   return (
@@ -57,7 +58,7 @@ export function ReferralLandingPage() {
       })
       .catch((e) => {
         if (cancelled) return
-        setResult({ status: 'invalid', info: null, message: e?.message || 'This invite link is not valid.' })
+        setResult({ status: 'invalid', info: null, message: friendlyMessage(e, { fallback: 'This invite link is not valid.' }) })
       })
     return () => {
       cancelled = true

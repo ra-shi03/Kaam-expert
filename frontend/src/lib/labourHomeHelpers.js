@@ -148,3 +148,18 @@ export function whatsAppSupportUrl(message = 'Hi KaamExpert, I need help on site
   const local = digits.length >= 10 ? digits.slice(-10) : digits
   return `https://wa.me/91${local}?text=${encodeURIComponent(message)}`
 }
+
+/**
+ * Value for Google Maps' `query=` parameter. Uses the customer's address text so the map opens on the named
+ * place (street, landmark, city); bare coordinates make Maps show "22.717399, 75.871619" as the title.
+ * Coordinates are only the fallback for bookings that have no address text.
+ */
+export function buildMapQuery(booking) {
+  const text = String(booking?.address?.locationText || '').trim()
+  if (text) return encodeURIComponent(text)
+  const c = booking?.address?.coordinates?.coordinates
+  const lng = Number(c?.[0])
+  const lat = Number(c?.[1])
+  if (Number.isFinite(lat) && Number.isFinite(lng)) return `${lat},${lng}`
+  return encodeURIComponent('construction site')
+}

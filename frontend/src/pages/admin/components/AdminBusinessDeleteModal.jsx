@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { X, Trash2, Loader2, AlertTriangle } from 'lucide-react'
+import { friendlyMessage } from '../../../lib/friendlyError.js'
 
 export function AdminBusinessDeleteModal({ user, businessName, onClose, onConfirm }) {
   const [loading, setLoading] = useState(false)
@@ -11,7 +12,7 @@ export function AdminBusinessDeleteModal({ user, businessName, onClose, onConfir
     try {
       await onConfirm(user._id)
     } catch (err) {
-      setError(err.message || 'Failed to delete business account')
+      setError(friendlyMessage(err, { fallback: 'Failed to delete business account' }))
       setLoading(false)
     }
   }

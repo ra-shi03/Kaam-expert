@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom'
 import { motion, AnimatePresence } from 'framer-motion'
 import { Star, Send, X, CheckCircle2 } from 'lucide-react'
 import { reviewsApi } from '../../../api/reviewsApi.js'
+import { friendlyMessage } from '../../../lib/friendlyError.js'
 
 function StarButton({ filled, onClick, index }) {
   return (
@@ -69,7 +70,7 @@ export function BookingReviewModal({ open, bookingId, workerName, revieweeId, on
         onSubmitted?.()
       }, 1800)
     } catch (err) {
-      setError(err?.message || 'Failed to submit review. Please try again.')
+      setError(friendlyMessage(err, { fallback: 'Failed to submit review. Please try again.' }))
     } finally {
       setSubmitting(false)
     }

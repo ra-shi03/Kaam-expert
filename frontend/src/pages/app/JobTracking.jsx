@@ -14,6 +14,7 @@ import {
   ShieldCheck,
   User,
   Users,
+  XCircle,
   Zap,
 } from 'lucide-react'
 import { bookingsApi } from '../../api/bookingsApi.js'
@@ -26,6 +27,10 @@ import { AppSecondaryButton } from '../../components/app/AppSecondaryButton.jsx'
 import { GlassPanel } from '../../components/ui/GlassPanel.jsx'
 import { BookingReviewModal } from '../../components/app/booking/BookingReviewModal.jsx'
 import { calculateEndTime, formatTime12 } from '../../lib/bookingTimeUtils.js'
+import { markReviewed, readReviewed, syncReviewed } from '../../lib/reviewTracker.js'
+import { GenderBadge, genderText } from '../../components/app/GenderBadge.jsx'
+import { CancelBookingSheet } from '../../components/app/CancelBookingSheet.jsx'
+import { canCancelBooking, cancellationReasonText, isCancelLocked } from '../../lib/cancellation.js'
 
 const BOOKING_STEPS = [
   { id: 'CREATED', label: 'Booking Created' },
@@ -48,6 +53,7 @@ export function JobTracking() {
   const [error, setError] = useState('')
   const [showReview, setShowReview] = useState(false)
   const [labourLocation, setLabourLocation] = useState(null)
+  const [cancelOpen, setCancelOpen] = useState(false)
 
   // Fetch booking on mount
   useEffect(() => {
@@ -94,7 +100,12 @@ export function JobTracking() {
         setBooking((prev) => prev ? { ...prev, status: data.status } : prev)
         dispatch(updateBookingStatusAction(data.status))
         if (data.status === 'COMPLETED') {
-          setShowReview(true)
+          // Ask for a rating once — not again if the customer already rated this booking
+          if (readReviewed(bookingId).length === 0) {
+            syncReviewed(bookingId).then((ids) => {
+              if (ids.length === 0) setShowReview(true)
+            })
+          }
         }
       }
     }
@@ -194,6 +205,11 @@ export function JobTracking() {
               ? 'No nearby workers were able to accept this request in time. You can retry booking right away.'
               : 'This booking has been cancelled.'}
           </p>
+          {booking.status === 'CANCELLED' && booking.cancellation ? (
+            <p className="mt-3 rounded-xl bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700 ring-1 ring-rose-100">
+              Reason: {cancellationReasonText(booking)}
+            </p>
+          ) : null}
           <div className="mt-5 flex gap-3">
             <AppSecondaryButton as={Link} to="/app/my-bookings" className="flex-1 py-3 text-xs">
               My Bookings
@@ -309,6 +325,40 @@ export function JobTracking() {
         </div>
       </GlassPanel>
 
+      {/* Cancel — only possible until a worker accepts */}
+      {canCancelBooking(booking) ? (
+        <GlassPanel className="flex items-center justify-between gap-3 border border-rose-100 bg-rose-50/40 p-3.5">
+          <p className="min-w-0 text-xs font-medium leading-snug text-slate-600">
+            Changed your plans? You can cancel for free until a worker accepts.
+          </p>
+          <button
+            type="button"
+            onClick={() => setCancelOpen(true)}
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-white px-3.5 py-2 text-xs font-extrabold text-rose-600 ring-1 ring-rose-200 transition hover:bg-rose-50 active:scale-[0.97]"
+          >
+            <XCircle className="h-4 w-4" aria-hidden />
+            Cancel booking
+          </button>
+        </GlassPanel>
+      ) : isCancelLocked(booking) ? (
+        <p className="px-1 text-center text-[11px] font-medium text-slate-400">
+          A worker has accepted this booking, so it can no longer be cancelled.
+        </p>
+      ) : null}
+      <CancelBookingSheet
+        booking={booking}
+        open={cancelOpen}
+        onClose={() => setCancelOpen(false)}
+        onCancelled={(updated, opts) => {
+          if (opts?.refresh) {
+            bookingsApi.getBookingStatus(bookingId).then((res) => res.data?.booking && setBooking(res.data.booking)).catch(() => {})
+          } else if (updated) {
+            setBooking((prev) => (prev ? { ...prev, ...updated, status: 'CANCELLED' } : prev))
+            dispatch(updateBookingStatusAction('CANCELLED'))
+          }
+        }}
+      />
+
       {/* 2. Prominent OTP Card (when worker is En Route or Started) */}
       {(booking.status === 'EN_ROUTE' && displayStartOtp) ? (
         booking.assignments?.length > 1 ? (
@@ -317,7 +367,7 @@ export function JobTracking() {
             <div className="grid grid-cols-2 gap-3">
               {booking.assignments.map((a) => (
                 <div key={a.labourId?._id || Math.random()} className="rounded-xl border border-brand/15 bg-white p-3 text-center shadow-sm">
-                  <p className="mb-1 truncate text-[10px] font-bold text-slate-500">{a.labourId?.fullName || 'Labour'}</p>
+                  <p className="mb-1 truncate text-[10px] font-bold text-slate-500">{a.labourId?.fullName || 'Labour'}{a.labourId?.gender ? ` · ${genderText(a.labourId.gender)}` : ''}</p>
                   <p className="text-xl font-black tracking-widest text-slate-900">{a.startOtp}</p>
                 </div>
               ))}
@@ -338,7 +388,7 @@ export function JobTracking() {
             <div className="grid grid-cols-2 gap-3">
               {booking.assignments.map((a) => (
                 <div key={a.labourId?._id || Math.random()} className="rounded-xl border border-blue-600/15 bg-white p-3 text-center shadow-sm">
-                  <p className="mb-1 truncate text-[10px] font-bold text-slate-500">{a.labourId?.fullName || 'Labour'}</p>
+                  <p className="mb-1 truncate text-[10px] font-bold text-slate-500">{a.labourId?.fullName || 'Labour'}{a.labourId?.gender ? ` · ${genderText(a.labourId.gender)}` : ''}</p>
                   <p className="text-xl font-black tracking-widest text-slate-900">{a.completionOtp}</p>
                 </div>
               ))}
@@ -396,7 +446,10 @@ export function JobTracking() {
             )}
             <div className="min-w-0 flex-1">
               <p className="truncate text-base font-extrabold text-slate-900">{labor.fullName || 'Worker'}</p>
-              <p className="mt-0.5 text-xs font-medium text-slate-500">Verified service professional</p>
+              <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs font-medium text-slate-500">
+                Verified service professional
+                <GenderBadge gender={labor.gender} />
+              </p>
             </div>
             {labor.phone && (
               <a
@@ -551,7 +604,10 @@ export function JobTracking() {
         workerName={booking?.laborId?.fullName || booking?.laborId?.name || booking?.assignments?.[0]?.labourId?.fullName || ''}
         revieweeId={booking?.laborId?._id || booking?.assignments?.[0]?.labourId?._id}
         onClose={handleReviewClose}
-        onSubmitted={() => setShowReview(false)}
+        onSubmitted={() => {
+          markReviewed(bookingId, booking?.laborId?._id || booking?.assignments?.[0]?.labourId?._id)
+          setShowReview(false)
+        }}
       />
     </div>
   )

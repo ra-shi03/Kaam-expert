@@ -28,6 +28,7 @@ import { AppStackScreenHeader } from '../../components/app/AppStackScreenHeader.
 import { AppSectionHeader } from '../../components/app-ui/layout/AppSectionHeader.jsx'
 import { AppBadge } from '../../components/app-ui/data-display/AppBadge.jsx'
 import { GlassPanel } from '../../components/ui/GlassPanel.jsx'
+import { friendlyMessage } from '../../lib/friendlyError.js'
 
 const CONTEXT_ICONS = {
   RECHARGE: Plus,
@@ -84,9 +85,9 @@ function BucketTile({ label, value, tone = 'white' }) {
     rose: 'text-rose-300',
   }
   return (
-    <div className="rounded-xl bg-black/20 px-2.5 py-2 ring-1 ring-white/10">
-      <p className="text-[10px] font-bold uppercase tracking-wider text-white/60">{label}</p>
-      <p className={`mt-0.5 font-mono text-sm font-black ${tones[tone]}`}>{formatRupees(value)}</p>
+    <div className="min-w-0 overflow-hidden rounded-xl bg-black/20 px-2.5 py-2 ring-1 ring-white/10">
+      <p className="truncate text-[9px] font-bold uppercase tracking-normal text-white/60 min-[380px]:text-[10px] min-[380px]:tracking-wide">{label}</p>
+      <p className={`mt-0.5 truncate font-mono text-sm font-black ${tones[tone]}`}>{formatRupees(value)}</p>
     </div>
   )
 }
@@ -205,7 +206,7 @@ export function LaborWallet() {
         setReloadKey((k) => k + 1)
       }
     } catch (err) {
-      setNotice({ type: 'error', text: err instanceof ApiError ? err.message : err.message || 'Recharge failed' })
+      setNotice({ type: 'error', text: err instanceof ApiError ? err.message : friendlyMessage(err, { fallback: 'Recharge failed' }) })
     } finally {
       setPaying(false)
     }
@@ -289,8 +290,8 @@ export function LaborWallet() {
 
         {isLabour ? (
           <>
-            <div className="mt-4 grid grid-cols-3 gap-2">
-              <BucketTile label="Withdrawable" value={summary.withdrawable} tone="emerald" />
+            <div className="mt-4 grid grid-cols-3 gap-1.5 min-[380px]:gap-2">
+              <BucketTile label="Available" value={summary.withdrawable} tone="emerald" />
               <BucketTile label="Recharge" value={summary.rechargeBalance} />
               <BucketTile label="Dues" value={summary.outstandingDues} tone={summary.outstandingDues > 0 ? 'rose' : 'white'} />
             </div>

@@ -47,13 +47,6 @@ export const adminSettingsApi = {
     })
   },
 
-  updateCancellationPenalty: (payload) => {
-    return apiRequest('/admin/settings/penalty', {
-      method: 'PATCH',
-      body: payload,
-    })
-  },
-
   updateTimeSlots: (payload) => {
     return apiRequest('/admin/settings/time-slots', {
       method: 'PATCH',

@@ -7,6 +7,7 @@ import { GlassPanel } from '../../components/ui/GlassPanel.jsx'
 import { BookingInvoiceModal } from '../../components/app/BookingInvoiceModal.jsx'
 import { getBookingTypeInfo } from '../../lib/invoicePdf.js'
 import { calculateCompletedBookingBill } from '../../lib/completedBillingHelper.js'
+import { uniqueById } from '../../lib/uniqueById.js'
 
 export function AppBillingPage() {
   const reduce = useReducedMotion()
@@ -23,7 +24,7 @@ export function AppBillingPage() {
     bookingsApi.getMyBookings()
       .then((res) => {
         if (cancelled) return
-        setBookings(res.data?.bookings ?? [])
+        setBookings(uniqueById(res.data?.bookings))
       })
       .catch((err) => {
         if (!cancelled) setError(err instanceof ApiError ? err.message : 'Failed to load bookings')
