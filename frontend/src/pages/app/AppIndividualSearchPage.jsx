@@ -30,7 +30,7 @@ export function AppIndividualSearchPage() {
   }, [])
 
   return (
-    <div className="-mx-4 flex h-[calc(100dvh-5.5rem)] flex-col bg-white overflow-hidden">
+    <div className="-mx-4 -mb-[calc(8rem+env(safe-area-inset-bottom,0px))] flex h-[calc(100dvh-6.25rem)] flex-col overflow-hidden bg-white">
       <div className="flex-1 min-h-0">
         <IndividualCategorySearchPanel tradeGroups={tradeGroups} groupsLoading={loading} />
       </div>

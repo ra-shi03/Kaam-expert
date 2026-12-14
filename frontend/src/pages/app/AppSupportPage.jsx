@@ -292,9 +292,6 @@ export function AppSupportPage() {
     if (role === USER_ROLES.CONTRACTOR) {
       links.push({ to: '/app/billing', icon: Banknote, label: 'Billing & contracts' })
     }
-    if (role === USER_ROLES.CONTRACTOR) {
-      links.push({ to: '/app/workforce', icon: ClipboardList, label: 'Workforce' })
-    }
     links.push({ to: '/app/profile', icon: FileText, label: 'Profile & account' })
     return links
   }, [role])

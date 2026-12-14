@@ -49,8 +49,18 @@ function getCurrentISTHour() {
   return parseInt(new Date().toLocaleString('en-US', { timeZone: 'Asia/Kolkata', hour: 'numeric', hour12: false }))
 }
 
+function formatDay(str) {
+  if (!str) return ''
+  const d = new Date(`${str}T00:00:00`)
+  return Number.isNaN(d.getTime()) ? str : d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })
+}
+
 export function AppSubscriptionPage() {
   const [activeSubscription, setActiveSubscription] = useState(null)
+  const [queue, setQueue] = useState([])
+  const [totalRemainingDays, setTotalRemainingDays] = useState(0)
+  const [validUntil, setValidUntil] = useState(null)
+  const [latestSub, setLatestSub] = useState(null)
   const [settings, setSettings] = useState({
     dailySubscriptionPrice: 19,
     subscriptionStartHour: 8,
@@ -88,14 +98,18 @@ export function AppSubscriptionPage() {
   const [recentRejectedRefund, setRecentRejectedRefund] = useState(null)
   const [hideRejectedRefund, setHideRejectedRefund] = useState(false)
 
-  const loadData = async () => {
+  const loadData = async ({ quiet = false } = {}) => {
     try {
-      setLoading(true)
+      if (!quiet) setLoading(true)
       const [res, plansRes] = await Promise.all([
         userSubscriptionApi.getMySubscription(),
         userSubscriptionApi.getPlans()
       ])
       setActiveSubscription(res?.data?.subscription || null)
+      setQueue(res?.data?.upcoming || [])
+      setTotalRemainingDays(res?.data?.totalRemainingDays || 0)
+      setValidUntil(res?.data?.validUntil || null)
+      setLatestSub(res?.data?.latestSubscription || null)
       setRecentRejectedRefund(res?.data?.recentRejectedRefund || null)
       if (res?.data?.settings) {
         setSettings(res.data.settings)
@@ -112,7 +126,13 @@ export function AppSubscriptionPage() {
     loadData()
     // Update current hour every minute
     const interval = setInterval(() => setCurrentHour(getCurrentISTHour()), 60_000)
-    return () => clearInterval(interval)
+    // Refresh the card when the worker comes back to this screen (e.g. after a renewal or cancellation by admin)
+    const onVisible = () => { if (document.visibilityState === 'visible') loadData({ quiet: true }) }
+    document.addEventListener('visibilitychange', onVisible)
+    return () => {
+      clearInterval(interval)
+      document.removeEventListener('visibilitychange', onVisible)
+    }
   }, [])
 
   const { subscriptionStartHour, subscriptionEndHour, dailySubscriptionPrice } = settings
@@ -159,6 +179,8 @@ export function AppSubscriptionPage() {
               razorpay_signature: response.razorpay_signature,
               planId: planId || undefined,
             })
+            setShowBuyAnotherPlan(false)
+            await loadData({ quiet: true })
             setShowSuccessPopup(true)
             setTimeout(() => {
               navigate('/app', { replace: true })
@@ -360,6 +382,46 @@ export function AppSubscriptionPage() {
               <h2 className="text-base font-bold text-white">Subscription Active Today</h2>
             </div>
             <div className="p-5">
+              {/* Newest plan + total days left (includes plans queued after the current one) */}
+              <div className="mb-4 rounded-2xl bg-gradient-to-br from-brand/10 to-blue-50 p-4 ring-1 ring-brand/15">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="text-[10px] font-bold uppercase tracking-wide text-brand/70">Your latest plan</p>
+                    <p className="mt-0.5 truncate text-base font-extrabold text-slate-900">
+                      {(latestSub || activeSubscription)?.planId?.name || ((latestSub || activeSubscription)?.durationDays === 1 ? '1 Day Plan' : `${(latestSub || activeSubscription)?.durationDays}-Day Plan`)}
+                    </p>
+                    {validUntil ? (
+                      <p className="mt-0.5 text-xs font-medium text-slate-600">Access valid until <strong>{formatDay(validUntil)}</strong></p>
+                    ) : null}
+                  </div>
+                  <div className="shrink-0 rounded-xl bg-white px-3 py-2 text-center shadow-sm ring-1 ring-brand/15">
+                    <p className="text-2xl font-black leading-none text-brand">{totalRemainingDays || 1}</p>
+                    <p className="mt-1 text-[10px] font-bold uppercase text-slate-500">day{(totalRemainingDays || 1) === 1 ? '' : 's'} left</p>
+                  </div>
+                </div>
+              </div>
+
+              {queue.length > 1 ? (
+                <div className="mb-4 space-y-2">
+                  <p className="px-1 text-[11px] font-bold uppercase tracking-wide text-slate-400">Your plans</p>
+                  {[...queue].reverse().map((q) => (
+                    <div key={q._id} className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-3 py-2.5">
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-bold text-slate-800">
+                          {q.planId?.name || (q.durationDays === 1 ? '1 Day Plan' : `${q.durationDays}-Day Plan`)}
+                        </p>
+                        <p className="text-[11px] font-medium text-slate-500">
+                          {formatDay(q.date)}{q.endDate !== q.date ? ` – ${formatDay(q.endDate)}` : ''}
+                        </p>
+                      </div>
+                      <span className={`shrink-0 rounded-full px-2.5 py-1 text-[10px] font-extrabold uppercase ${q.isCurrent ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 text-slate-600'}`}>
+                        {q.isCurrent ? `Active · ${q.remainingDays}d left` : `Starts ${formatDay(q.date)}`}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              ) : null}
+
               <div className="grid grid-cols-3 gap-3 text-center">
                 <div className="rounded-xl bg-brand/5 p-3">
                   <p className="text-xs font-semibold text-slate-500">Paid</p>

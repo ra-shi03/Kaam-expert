@@ -7,6 +7,8 @@ import {
   getSubscriptionStats,
   getSubscriptionById,
   processAdminRefund,
+  cancelAdminSubscription,
+  renewAdminSubscription,
   getRefundHistory,
   getSubscriptionPlans,
   createSubscriptionPlan,
@@ -30,5 +32,7 @@ router.delete('/plans/:id', deleteSubscriptionPlan)
 
 router.get('/:id', getSubscriptionById)
 router.patch('/:id/refund', processAdminRefund)
+router.patch('/:id/cancel', cancelAdminSubscription)
+router.patch('/:id/renew', renewAdminSubscription)
 
 export default router

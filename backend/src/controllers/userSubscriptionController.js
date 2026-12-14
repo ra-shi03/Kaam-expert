@@ -40,6 +40,27 @@ export const getMySubscription = asyncHandler(async (req, res) => {
     endDate: { $gte: today }
   }).populate('planId')
 
+  // Every paid/active period that has not finished yet, oldest first (current one, then the ones queued after it)
+  const queued = await UserSubscription.find({
+    labour: req.user.id,
+    status: 'active',
+    endDate: { $gte: today },
+  }).sort({ date: 1, createdAt: 1 }).populate('planId').lean()
+
+  const dayMs = 24 * 60 * 60 * 1000
+  const toUtc = (str) => Date.parse(`${str}T00:00:00Z`)
+  const upcoming = queued.map((q) => {
+    const from = q.date > today ? q.date : today
+    const remainingDays = Math.max(0, Math.round((toUtc(q.endDate) - toUtc(from)) / dayMs) + 1)
+    return { ...q, isCurrent: q.date <= today, remainingDays }
+  })
+  const totalRemainingDays = upcoming.reduce((sum, q) => sum + q.remainingDays, 0)
+  const validUntil = upcoming.length ? upcoming[upcoming.length - 1].endDate : null
+  // The newest purchase (last created) — shown first on the card
+  const latestSubscription = upcoming.length
+    ? upcoming.reduce((a, b) => (new Date(b.createdAt) > new Date(a.createdAt) ? b : a))
+    : null
+
   // Find the most recent rejected refund
   const recentRejectedRefund = await UserSubscription.findOne({
     labour: req.user.id,
@@ -52,6 +73,10 @@ export const getMySubscription = asyncHandler(async (req, res) => {
   return sendSuccess(res, {
     data: {
       subscription,
+      upcoming,
+      latestSubscription,
+      totalRemainingDays,
+      validUntil,
       recentRejectedRefund,
       settings: {
         dailySubscriptionPrice: settings?.dailySubscriptionPrice || 19,

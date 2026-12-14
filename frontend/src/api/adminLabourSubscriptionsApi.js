@@ -49,4 +49,12 @@ export const adminLabourSubscriptionsApi = {
       method: 'PATCH',
       body: { action, note },
     }),
+
+  /** Admin cancels an active subscription */
+  cancelSubscription: (id, note = '') =>
+    apiRequest(`/admin/labour-subscriptions/${id}/cancel`, { method: 'PATCH', body: { note } }),
+
+  /** Admin renews a subscription (complimentary new period of the same length) */
+  renewSubscription: (id, note = '') =>
+    apiRequest(`/admin/labour-subscriptions/${id}/renew`, { method: 'PATCH', body: { note } }),
 }

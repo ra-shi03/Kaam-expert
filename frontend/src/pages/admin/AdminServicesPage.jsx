@@ -786,7 +786,7 @@ function ZonePricingEditor({
                     >
                       <option value="">Select Zone</option>
                       {activeZones.map(z => (
-                        <option key={z._id} value={z._id}>{z.name} ({z.city})</option>
+                        <option key={z._id} value={z._id}>{z.name}{z.city ? ` (${z.city})` : ''}</option>
                       ))}
                     </select>
                   </div>

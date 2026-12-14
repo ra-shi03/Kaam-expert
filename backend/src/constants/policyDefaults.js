@@ -189,7 +189,7 @@ You provide services as an independent professional. You are not an employee, ag
 
 ## Free trial and subscription
 - New labour partners may receive a free trial period after KYC approval, as shown in the app.
-- After the trial, continued access may require a subscription or fee shown in the app. Fees paid are non-refundable except where required by law or announced by us.
+- After the trial, continued access may require a subscription or fee shown in the app. If you buy a 1-day plan and receive no booking and no job offer that day, it is refunded to your wallet automatically after the operating window closes. Otherwise fees paid are non-refundable except where required by law — see the Refund Policy.
 
 ## Accepting and doing jobs
 - Booking requests are sent to eligible workers nearby. The first worker to accept gets the job.
@@ -283,9 +283,11 @@ Email {{email}} with a screenshot and the booking ID. We will check the wallet s
 You can edit your details from Profile in the app. To delete your account, write to {{email}} from your registered number once any dues are cleared.`
 
 import { CANCELLATION_POLICY_CONTENT } from './cancellationPolicyContent.js'
+import { REFUND_POLICY_CONTENT } from './refundPolicyContent.js'
 
 export const POLICY_DEFAULTS = {
   cancellation: CANCELLATION_POLICY_CONTENT,
+  refund: REFUND_POLICY_CONTENT,
   privacy: { customer: USER_PRIVACY, labour: LABOUR_PRIVACY },
   terms: { customer: USER_TERMS, labour: LABOUR_TERMS },
   support: { customer: USER_SUPPORT, labour: LABOUR_SUPPORT },

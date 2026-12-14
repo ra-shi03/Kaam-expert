@@ -3,6 +3,7 @@ import { UserSubscription } from '../models/UserSubscription.js'
 import { SystemSetting } from '../models/SystemSetting.js'
 import { Wallet } from '../models/Wallet.js'
 import { WalletTransaction } from '../models/WalletTransaction.js'
+import { sendNotificationToUser } from '../utils/pushNotificationHelper.js'
 import { asyncHandler } from '../utils/asyncHandler.js'
 import { HTTP_STATUS, sendError, sendSuccess } from '../utils/apiResponse.js'
 
@@ -442,4 +443,111 @@ export const deleteSubscriptionPlan = asyncHandler(async (req, res) => {
   const plan = await SubscriptionPlan.findByIdAndDelete(id)
   if (!plan) return sendError(res, { message: 'Plan not found', statusCode: HTTP_STATUS.NOT_FOUND })
   return sendSuccess(res, { message: 'Plan deleted successfully' })
+})
+
+
+const istDate = (d) => d.toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' })
+
+/**
+ * PATCH /admin/labour-subscriptions/:id/cancel
+ * Admin cancels an active subscription — the worker stops receiving bookings under it immediately.
+ * (No automatic refund: use the refund actions if money should go back.)
+ */
+export const cancelAdminSubscription = asyncHandler(async (req, res) => {
+  const note = String(req.body?.note || '').trim().slice(0, 300)
+  const sub = await UserSubscription.findById(req.params.id)
+  if (!sub) {
+    return sendError(res, { message: 'Subscription not found', statusCode: HTTP_STATUS.NOT_FOUND })
+  }
+  if (sub.status !== 'active') {
+    return sendError(res, {
+      message: `Only an active subscription can be cancelled (this one is ${sub.status}).`,
+      statusCode: HTTP_STATUS.BAD_REQUEST,
+    })
+  }
+
+  sub.status = 'cancelled'
+  sub.cancelledAt = new Date()
+  sub.adminActionBy = req.user._id
+  sub.adminActionNote = note || 'Cancelled by admin'
+  await sub.save()
+
+  sendNotificationToUser(sub.labour, {
+    title: 'Subscription cancelled',
+    body: note
+      ? `Your subscription was cancelled by KaamExpert support. Reason: ${note}`
+      : 'Your subscription was cancelled by KaamExpert support. Contact support if you have questions.',
+    data: { type: 'subscription_cancelled', url: '/app/subscription' },
+  }).catch(() => {})
+
+  return sendSuccess(res, { message: 'Subscription cancelled', data: { subscription: sub } })
+})
+
+/**
+ * PATCH /admin/labour-subscriptions/:id/renew
+ * Admin renews a worker's subscription. A new complimentary period (same plan length) is created,
+ * starting today — or the day after the current active period ends, so periods never overlap.
+ */
+export const renewAdminSubscription = asyncHandler(async (req, res) => {
+  const note = String(req.body?.note || '').trim().slice(0, 300)
+  const sub = await UserSubscription.findById(req.params.id)
+  if (!sub) {
+    return sendError(res, { message: 'Subscription not found', statusCode: HTTP_STATUS.NOT_FOUND })
+  }
+  if (sub.status === 'refunded') {
+    return sendError(res, {
+      message: 'This subscription was refunded. Ask the worker to buy a new plan, or renew a different one.',
+      statusCode: HTTP_STATUS.BAD_REQUEST,
+    })
+  }
+
+  const today = istDate(new Date())
+  const durationDays = Math.max(1, Number(sub.durationDays) || 1)
+
+  const latestActive = await UserSubscription.findOne({
+    labour: sub.labour,
+    status: 'active',
+    endDate: { $gte: today },
+  }).sort({ endDate: -1 })
+
+  let startDate = today
+  if (latestActive?.endDate && latestActive.endDate >= today) {
+    const next = new Date(`${latestActive.endDate}T00:00:00`)
+    next.setDate(next.getDate() + 1)
+    startDate = istDate(next)
+  }
+  const end = new Date(`${startDate}T00:00:00`)
+  end.setDate(end.getDate() + durationDays - 1)
+  const endDate = istDate(end)
+
+  const settings = await SystemSetting.findOne({ configKey: 'master_config' })
+  const renewed = await UserSubscription.create({
+    labour: sub.labour,
+    date: startDate,
+    endDate,
+    durationDays,
+    planId: sub.planId || undefined,
+    amountPaid: 0,
+    status: 'active',
+    transactionId: `ADMIN-RENEW-${Date.now()}`,
+    refundEligibility: false,
+    refundStatus: 'not_eligible',
+    refundReason: 'Complimentary renewal by admin',
+    adminActionBy: req.user._id,
+    adminActionNote: note || 'Renewed by admin',
+    renewedFrom: sub._id,
+    subscriptionStartHour: settings?.subscriptionStartHour ?? 8,
+    subscriptionEndHour: settings?.subscriptionEndHour ?? 20,
+  })
+
+  sendNotificationToUser(sub.labour, {
+    title: 'Subscription renewed',
+    body: `Your subscription has been renewed from ${startDate} to ${endDate}. You will receive job offers during the operating hours.`,
+    data: { type: 'subscription_renewed', url: '/app/subscription' },
+  }).catch(() => {})
+
+  return sendSuccess(res, {
+    message: `Subscription renewed (${startDate} to ${endDate})`,
+    data: { subscription: renewed },
+  })
 })

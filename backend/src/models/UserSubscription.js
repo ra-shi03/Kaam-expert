@@ -7,7 +7,7 @@ const userSubscriptionSchema = new mongoose.Schema({
   durationDays: { type: Number, required: true, default: 1 },
   planId: { type: mongoose.Schema.Types.ObjectId, ref: 'SubscriptionPlan' },
   amountPaid: { type: Number, required: true, default: 19 },
-  status: { type: String, enum: ['active', 'expired', 'refunded'], default: 'active' },
+  status: { type: String, enum: ['active', 'expired', 'refunded', 'cancelled'], default: 'active' },
   bookingsReceived: { type: Number, default: 0 },
   refundEligibility: { type: Boolean, default: false },
   refundAmount: { type: Number, default: 0 },
@@ -24,6 +24,8 @@ const userSubscriptionSchema = new mongoose.Schema({
   refundProcessedAt: { type: Date },
   adminActionBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
   adminActionNote: { type: String },
+  cancelledAt: { type: Date },
+  renewedFrom: { type: mongoose.Schema.Types.ObjectId, ref: 'UserSubscription' },
   refundAttemptCount: { type: Number, default: 0 },
   // Track booking details for audit
   bookingOpportunitiesOffered: { type: Number, default: 0 }, // bookings offered (even rejected ones)

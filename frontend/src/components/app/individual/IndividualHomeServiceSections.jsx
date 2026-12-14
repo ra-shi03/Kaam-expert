@@ -1,5 +1,4 @@
 import { ChevronRight, Loader2, Wrench } from 'lucide-react'
-import { useNavigate } from 'react-router-dom'
 import { getCategoryImageUrl } from '../../../lib/labourCategoryDisplay.js'
 
 const LAYOUTS = [
@@ -93,7 +92,6 @@ function CarouselLayout({ categories, onQuickBook }) {
 }
 
 function ListLayout({ categories, onQuickBook }) {
-  const navigate = useNavigate();
   const allServices = categories.flatMap(cat =>
     (cat.services || []).map(s => ({ ...s, parentCat: cat }))
   );
@@ -137,15 +135,6 @@ function ListLayout({ categories, onQuickBook }) {
           <li className="text-sm text-slate-500 py-4 text-center">No services available.</li>
         )}
       </ul>
-      <div className="flex justify-end pr-1 pt-1">
-        <button
-          type="button"
-          onClick={() => navigate('/app/search')}
-          className="text-xs font-bold text-brand transition hover:underline"
-        >
-          See more
-        </button>
-      </div>
     </div>
   )
 }

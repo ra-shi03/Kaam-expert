@@ -1,8 +1,19 @@
 import { motion, useReducedMotion } from 'framer-motion'
-import { Clock, Flame, MapPin, Zap } from 'lucide-react'
+import { Calendar, Clock, Flame, MapPin, Zap } from 'lucide-react'
 import { GlassPanel } from '../../ui/GlassPanel.jsx'
 import { AppPrimaryButton } from '../../app/AppPrimaryButton.jsx'
 import { AppSecondaryButton } from '../../app/AppSecondaryButton.jsx'
+
+/** "Sat, 20 Dec · 10:00 AM" in IST for scheduled jobs; falls back to the stored time slot. */
+function formatScheduleLabel(offer) {
+  const when = offer?.scheduledAt ? new Date(offer.scheduledAt) : null
+  if (when && !Number.isNaN(when.getTime())) {
+    const date = when.toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', weekday: 'short', day: 'numeric', month: 'short' })
+    const time = when.toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: 'numeric', minute: '2-digit', hour12: true })
+    return `${date} · ${time.toUpperCase()}`
+  }
+  return String(offer?.timeSlot || '').trim()
+}
 
 /**
  * Actionable card for a live B2C job broadcast offer (instant or scheduled).
@@ -19,6 +30,7 @@ export function LiveBroadcastOfferCard({ offer, onAccept, onReject, disabled = f
         : `${Number(offer.approximateDistance).toFixed(1)} km away`
       : ''
   const timingLabel = offer?.selectedSlotLabel || offer?.duration || offer?.timeRange || ''
+  const startLabel = isInstant ? 'Instant · start now' : formatScheduleLabel(offer)
   const addressText = offer?.customerLocation || offer?.address?.locationText || 'Service Location'
 
   return (
@@ -55,6 +67,16 @@ export function LiveBroadcastOfferCard({ offer, onAccept, onReject, disabled = f
                   {timingLabel}
                 </span>
               ) : null}
+            </p>
+          ) : null}
+          {startLabel ? (
+            <p
+              className={`mt-1.5 inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-xs font-bold ${
+                isInstant ? 'bg-emerald-100 text-emerald-800' : 'bg-indigo-100 text-indigo-800'
+              }`}
+            >
+              {isInstant ? <Zap className="h-3.5 w-3.5" aria-hidden /> : <Calendar className="h-3.5 w-3.5" aria-hidden />}
+              {startLabel}
             </p>
           ) : null}
           <p className="mt-1 flex items-start gap-1.5 text-xs text-slate-500">

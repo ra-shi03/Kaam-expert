@@ -2,6 +2,7 @@ import 'dotenv/config'
 import mongoose from 'mongoose'
 import Policy from '../models/Policy.js'
 import { CANCELLATION_POLICY_CONTENT } from '../constants/cancellationPolicyContent.js'
+import { REFUND_POLICY_CONTENT } from '../constants/refundPolicyContent.js'
 
 const PRIVACY_POLICY_CONTENT = {
   customer: `Privacy Policy for Customers
@@ -111,38 +112,7 @@ A: Please contact our support team immediately through the 'Support' section in 
 
 const CANCELLATION_CONTENT = CANCELLATION_POLICY_CONTENT
 
-const REFUND_CONTENT = {
-  customer: `Refund Policy for Customers
-
-1. Eligible Refunds
-Refunds are provided if a booked professional fails to show up or if the service delivered is demonstrably defective.
-
-2. Refund Processing Time
-Approved refunds will be credited back to your original payment method within 5-7 business days.
-
-3. Dispute Resolution
-If you are unsatisfied with a service, please raise a dispute within 24 hours of completion to be eligible for a review and potential refund.`,
-  contractor: `Refund Policy for Contractors
-
-1. Milestone Refunds
-Payments made for milestones that are not completed by the workforce will be refunded to your contractor wallet.
-
-2. Service Fees
-Platform commission fees are generally non-refundable once a job is actively matched and commenced.
-
-3. Withdrawing Funds
-Refunds credited to your contractor wallet can be withdrawn to your linked bank account during the next payout cycle.`,
-  labour: `Refund Policy for Labour/Professionals
-
-1. Incorrect Deductions
-If a penalty or platform fee is incorrectly deducted from your earnings, it will be refunded to your wallet upon successful review by support.
-
-2. Dispute Claims
-If a customer claims a refund that affects your payout, the amount will be held in escrow until the dispute is resolved.
-
-3. Bank Reversals
-If a payout fails due to incorrect bank details, the funds will be reversed to your app wallet within 3 business days.`,
-}
+const REFUND_CONTENT = REFUND_POLICY_CONTENT
 
 async function run() {
   const uri = process.env.MONGODB_URI

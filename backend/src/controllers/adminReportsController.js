@@ -133,7 +133,9 @@ export const getReportsData = async (req, res) => {
     } else if (type === 'bookings') {
       const bookingMatch = { ...dateMatch }
       const statusFilter = String(req.query.status || '').toUpperCase()
-      if (statusFilter && statusFilter !== 'ALL') bookingMatch.status = statusFilter
+      if (statusFilter === 'PENDING') bookingMatch.status = { $in: ['CREATED', 'BROADCASTING'] }
+      else if (statusFilter === 'ACTIVE') bookingMatch.status = { $in: ['ACCEPTED', 'ASSIGNED', 'EN_ROUTE', 'STARTED'] }
+      else if (statusFilter && statusFilter !== 'ALL') bookingMatch.status = statusFilter
       const raw = await Booking.find(bookingMatch)
         .populate('userId', 'fullName phone role')
         .populate('laborId', 'fullName phone')
@@ -249,5 +251,52 @@ export const getReportsData = async (req, res) => {
   } catch (error) {
     console.error('Error in getReportsData:', error);
     res.status(500).json({ success: false, message: 'Server Error while fetching report data' });
+  }
+}
+
+/**
+ * GET /admin/reports/revenue-summary
+ * Platform earnings: commission + platform fee + GST (completed online bookings, same basis as the
+ * Commission Fee page) plus labour subscription income.
+ */
+export const getRevenueSummary = async (_req, res) => {
+  try {
+    const [bookingAgg] = await Booking.aggregate([
+      { $match: { paymentMethod: 'ONLINE', status: 'COMPLETED', commissionAmount: { $gt: 0 } } },
+      {
+        $group: {
+          _id: null,
+          commission: { $sum: '$commissionAmount' },
+          platformFee: { $sum: '$platformFee' },
+          gst: { $sum: '$taxes' },
+          bookings: { $sum: 1 },
+        },
+      },
+    ])
+    const [subAgg] = await UserSubscription.aggregate([
+      { $match: { labour: { $exists: true }, status: { $in: ['active', 'expired'] } } },
+      { $group: { _id: null, subscription: { $sum: '$amountPaid' }, count: { $sum: 1 } } },
+    ])
+
+    const commission = Math.round(bookingAgg?.commission || 0)
+    const platformFee = Math.round(bookingAgg?.platformFee || 0)
+    const gst = Math.round(bookingAgg?.gst || 0)
+    const subscription = Math.round(subAgg?.subscription || 0)
+
+    res.status(200).json({
+      success: true,
+      data: {
+        totalRevenue: commission + platformFee + gst + subscription,
+        commission,
+        platformFee,
+        gst,
+        subscription,
+        bookingsCounted: bookingAgg?.bookings || 0,
+        subscriptionsCounted: subAgg?.count || 0,
+      },
+    })
+  } catch (error) {
+    console.error('Error in getRevenueSummary:', error)
+    res.status(500).json({ success: false, message: 'Server Error while fetching revenue summary' })
   }
 }

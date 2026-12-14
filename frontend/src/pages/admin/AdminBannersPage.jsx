@@ -80,7 +80,7 @@ export function AdminBannersPage() {
           ref={fileInputRef}
           onChange={handleFileChange}
         />
-        <AppPrimaryButton onClick={() => fileInputRef.current?.click()} disabled={uploading}>
+        <AppPrimaryButton fullWidth={false} size="sm" className="shrink-0 whitespace-nowrap" onClick={() => fileInputRef.current?.click()} disabled={uploading}>
           {uploading ? (
             <Loader2 className="mr-2 h-4 w-4 animate-spin" />
           ) : (

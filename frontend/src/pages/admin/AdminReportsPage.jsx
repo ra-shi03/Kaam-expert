@@ -1,4 +1,5 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
+import { useSocket } from '../../context/SocketContext.jsx'
 import { Users, FileText, CheckCircle, Clock, XCircle, Loader2, IndianRupee, AlertCircle, Download } from 'lucide-react'
 import { GlassPanel } from '../../components/ui/GlassPanel.jsx'
 import { getDashboardStats, getReportsData } from '../../api/adminReportsApi.js'
@@ -8,6 +9,7 @@ import {
 } from 'recharts'
 
 export function AdminReportsPage() {
+  const socket = useSocket()
   const [stats, setStats] = useState(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -31,22 +33,43 @@ export function AdminReportsPage() {
     loadReportsData()
   }, [reportType, bookingStatus, dateRange.startDate, dateRange.endDate, page])
 
-  const loadStats = async () => {
+  // Keep the counts and table live: refresh on booking changes, every 30s, and when the tab regains focus
+  const reloadRef = useRef(() => {})
+  useEffect(() => {
+    reloadRef.current = () => {
+      loadStats({ quiet: true })
+      loadReportsData({ quiet: true })
+    }
+  })
+  useEffect(() => {
+    const refresh = () => reloadRef.current()
+    const timer = window.setInterval(refresh, 30000)
+    const onVisible = () => { if (document.visibilityState === 'visible') refresh() }
+    document.addEventListener('visibilitychange', onVisible)
+    socket?.on('ADMIN_BOOKINGS_UPDATED', refresh)
+    return () => {
+      window.clearInterval(timer)
+      document.removeEventListener('visibilitychange', onVisible)
+      socket?.off('ADMIN_BOOKINGS_UPDATED', refresh)
+    }
+  }, [socket])
+
+  const loadStats = async ({ quiet = false } = {}) => {
     try {
-      setLoading(true)
+      if (!quiet) setLoading(true)
       const res = await getDashboardStats()
       setStats(res.stats)
       setError('')
     } catch (err) {
-      setError('Failed to load dashboard statistics')
+      if (!quiet) setError('Failed to load dashboard statistics')
     } finally {
       setLoading(false)
     }
   }
 
-  const loadReportsData = async () => {
+  const loadReportsData = async ({ quiet = false } = {}) => {
     try {
-      setLoadingReports(true)
+      if (!quiet) setLoadingReports(true)
       const res = await getReportsData({
         type: reportType,
         ...(reportType === 'bookings' && bookingStatus !== 'ALL' ? { status: bookingStatus } : {}),
@@ -174,21 +197,31 @@ export function AdminReportsPage() {
               <span className="text-lg font-semibold">{stats?.bookings?.completed || 0}</span>
             </div>
             
-            <div className="flex items-center justify-between p-4 bg-gray-50 rounded-xl border border-gray-100">
-              <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={() => { setReportType('bookings'); setBookingStatus('PENDING'); setPage(1) }}
+              className="flex w-full items-center justify-between rounded-xl border border-gray-100 bg-gray-50 p-4 text-left transition hover:border-orange-200"
+              title="Show pending bookings"
+            >
+              <span className="flex items-center gap-3">
                 <Clock className="w-5 h-5 text-orange-500" />
                 <span className="font-medium text-gray-700">Pending</span>
-              </div>
+              </span>
               <span className="text-lg font-semibold">{stats?.bookings?.pending || 0}</span>
-            </div>
+            </button>
             
-            <div className="flex items-center justify-between p-4 bg-gray-50 rounded-xl border border-gray-100">
-              <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={() => { setReportType('bookings'); setBookingStatus('ACTIVE'); setPage(1) }}
+              className="flex w-full items-center justify-between rounded-xl border border-gray-100 bg-gray-50 p-4 text-left transition hover:border-brand/30"
+              title="Show accepted / in-progress bookings"
+            >
+              <span className="flex items-center gap-3">
                 <FileText className="w-5 h-5 text-brand" />
                 <span className="font-medium text-gray-700">Accepted (Active)</span>
-              </div>
+              </span>
               <span className="text-lg font-semibold">{stats?.bookings?.accepted || 0}</span>
-            </div>
+            </button>
 
             <div className="flex items-center justify-between p-4 bg-gray-50 rounded-xl border border-gray-100">
               <div className="flex items-center gap-3">
@@ -293,8 +326,10 @@ export function AdminReportsPage() {
                 <option value="FAILED">Failed</option>
                 <option value="CANCELLED">Cancelled</option>
                 <option value="COMPLETED">Completed</option>
-                <option value="BROADCASTING">Searching</option>
-                <option value="ACCEPTED">Accepted</option>
+                <option value="PENDING">Pending (searching for worker)</option>
+                <option value="ACTIVE">Accepted / in progress</option>
+                <option value="EN_ROUTE">En route</option>
+                <option value="STARTED">Started</option>
               </select>
             )}
 
@@ -408,9 +443,13 @@ export function AdminReportsPage() {
                           <span className={`px-2.5 py-1 rounded-full text-xs font-medium ${
                             row.status === 'COMPLETED' ? 'bg-green-100 text-green-700' :
                             row.status === 'CANCELLED' ? 'bg-red-100 text-red-700' :
+                            row.status === 'FAILED' ? 'bg-red-600 text-white' :
+                            ['ACCEPTED', 'ASSIGNED'].includes(row.status) ? 'bg-blue-100 text-blue-700' :
+                            row.status === 'EN_ROUTE' ? 'bg-amber-100 text-amber-700' :
+                            row.status === 'STARTED' ? 'bg-indigo-100 text-indigo-700' :
                             'bg-orange-100 text-orange-700'
                           }`}>
-                            {row.status}
+                            {String(row.status || '').replace('_', ' ')}
                           </span>
                         </td>
                         <td className="px-6 py-4 min-w-[16rem] max-w-[22rem]">

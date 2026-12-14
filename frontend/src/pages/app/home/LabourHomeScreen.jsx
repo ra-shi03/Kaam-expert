@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { LanguageSwitcher } from '../../../components/shared/LanguageSwitcher.jsx'
 import { Link, useNavigate } from 'react-router-dom'
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
@@ -202,6 +202,9 @@ export function LabourHomeScreen({ user }) {
   }, [])
   const [toast, setToast] = useState('')
   const [safetyIdx, setSafetyIdx] = useState(0)
+  const safetyScrollRef = useRef(null)
+  const safetyIdxRef = useRef(0)
+  const safetyPausedUntil = useRef(0)
   const [appLocation, setAppLocation] = useState(() => readAppUserLocation())
   const [workAreaModalOpen, setWorkAreaModalOpen] = useState(false)
   const [timeManagementOpen, setTimeManagementOpen] = useState(false)
@@ -290,10 +293,40 @@ export function LabourHomeScreen({ user }) {
   useEffect(() => {
     if (reduce) return undefined
     const id = window.setInterval(() => {
-      setSafetyIdx((i) => (i + 1) % SAFETY_BANNERS.length)
+      if (Date.now() < safetyPausedUntil.current) return // user is swiping — don't fight them
+      const el = safetyScrollRef.current
+      if (!el) return
+      const next = (safetyIdxRef.current + 1) % SAFETY_BANNERS.length
+      const card = el.children[next]
+      if (card) el.scrollTo({ left: card.offsetLeft - (el.clientWidth - card.clientWidth) / 2, behavior: 'smooth' })
     }, 5200)
     return () => window.clearInterval(id)
   }, [reduce])
+
+  useEffect(() => {
+    safetyIdxRef.current = safetyIdx
+  }, [safetyIdx])
+
+  const scrollSafetyTo = (i) => {
+    const el = safetyScrollRef.current
+    const card = el?.children[i]
+    if (!el || !card) return
+    safetyPausedUntil.current = Date.now() + 12000
+    el.scrollTo({ left: card.offsetLeft - (el.clientWidth - card.clientWidth) / 2, behavior: 'smooth' })
+  }
+
+  // Keep the dots in step with whichever card is nearest the centre
+  const handleSafetyScroll = (e) => {
+    const el = e.currentTarget
+    const centre = el.scrollLeft + el.clientWidth / 2
+    let best = 0
+    let bestDist = Infinity
+    Array.from(el.children).forEach((child, i) => {
+      const d = Math.abs(child.offsetLeft + child.clientWidth / 2 - centre)
+      if (d < bestDist) { bestDist = d; best = i }
+    })
+    if (best !== safetyIdxRef.current) setSafetyIdx(best)
+  }
 
 
 
@@ -415,7 +448,6 @@ export function LabourHomeScreen({ user }) {
 
   // Legacy alertOffers removed, we use liveOffers from socket
 
-  const safetyBanner = SAFETY_BANNERS[safetyIdx]
 
   return (
     <motion.div
@@ -1082,38 +1114,41 @@ export function LabourHomeScreen({ user }) {
         {/* 12. Safety / training carousel */}
         <section aria-label="Safety tips">
           <AppSectionHeader title="Safety & training" className="mb-2 px-0.5" />
-          <AnimatePresence mode="wait">
-            <motion.div
-              key={safetyBanner.id}
-              initial={reduce ? false : { opacity: 0, x: 12 }}
-              animate={{ opacity: 1, x: 0 }}
-              exit={reduce ? undefined : { opacity: 0, x: -12 }}
-              transition={{ duration: 0.35 }}
-              className={`overflow-hidden rounded-[1.35rem] bg-linear-to-br ${safetyBanner.tone} p-4 text-white shadow-lg`}
-            >
-              <div className="flex gap-3">
-                <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-white/20 backdrop-blur-sm">
-                  <SafetyBannerIcon icon={safetyBanner.icon} />
-                </span>
-                <div>
-                  <p className="text-sm font-extrabold">{safetyBanner.title}</p>
-                  <p className="mt-1 text-xs leading-relaxed text-white/90">{safetyBanner.subtitle}</p>
+          <div
+            ref={safetyScrollRef}
+            onScroll={handleSafetyScroll}
+            onTouchStart={() => { safetyPausedUntil.current = Date.now() + 12000 }}
+            onPointerDown={() => { safetyPausedUntil.current = Date.now() + 12000 }}
+            className="-mx-4 flex snap-x snap-mandatory gap-3 overflow-x-auto scroll-smooth px-4 pb-1 scrollbar-none [&::-webkit-scrollbar]:hidden"
+          >
+            {SAFETY_BANNERS.map((b) => (
+              <div
+                key={b.id}
+                className={`w-[86%] max-w-sm shrink-0 snap-center overflow-hidden rounded-[1.35rem] bg-linear-to-br ${b.tone} p-4 text-white shadow-lg`}
+              >
+                <div className="flex gap-3">
+                  <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-white/20 backdrop-blur-sm">
+                    <SafetyBannerIcon icon={b.icon} />
+                  </span>
+                  <div>
+                    <p className="text-sm font-extrabold">{b.title}</p>
+                    <p className="mt-1 text-xs leading-relaxed text-white/90">{b.subtitle}</p>
+                  </div>
                 </div>
               </div>
-              <motion.div className="mt-3 flex justify-center gap-1.5">
-                {SAFETY_BANNERS.map((b, i) => (
-                  <button
-                    key={b.id}
-                    type="button"
-                    onClick={() => setSafetyIdx(i)}
-                    className={`h-1.5 rounded-full transition-all ${i === safetyIdx ? 'w-5 bg-white' : 'w-1.5 bg-white/40'
-                      }`}
-                    aria-label={`Show tip: ${b.title}`}
-                  />
-                ))}
-              </motion.div>
-            </motion.div>
-          </AnimatePresence>
+            ))}
+          </div>
+          <div className="mt-3 flex justify-center gap-1.5">
+            {SAFETY_BANNERS.map((b, i) => (
+              <button
+                key={b.id}
+                type="button"
+                onClick={() => scrollSafetyTo(i)}
+                className={`h-1.5 rounded-full transition-all ${i === safetyIdx ? 'w-5 bg-brand' : 'w-1.5 bg-slate-300'}`}
+                aria-label={`Show tip: ${b.title}`}
+              />
+            ))}
+          </div>
         </section>
 
 

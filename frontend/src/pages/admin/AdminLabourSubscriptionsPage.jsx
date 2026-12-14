@@ -156,6 +156,7 @@ function SubStatusBadge({ status }) {
     active: { bg: 'bg-emerald-50 text-emerald-800 border-emerald-200/80', dot: 'bg-emerald-500', label: 'ACTIVE' },
     expired: { bg: 'bg-slate-100 text-slate-700 border-slate-200/80', dot: 'bg-slate-400', label: 'EXPIRED' },
     refunded: { bg: 'bg-sky-50 text-sky-800 border-sky-200/80', dot: 'bg-sky-500', label: 'REFUNDED' },
+    cancelled: { bg: 'bg-red-50 text-red-800 border-red-200/80', dot: 'bg-red-500', label: 'CANCELLED' },
   }
   const current = map[status] || {
     bg: 'bg-slate-100 text-slate-700 border-slate-200/80',
@@ -246,6 +247,83 @@ function PlanDateCell({ sub, selectedDate }) {
     <div className="flex items-center gap-1.5 font-mono text-xs text-slate-600">
       <Calendar className="h-3.5 w-3.5 text-slate-400" />
       <span>{sub.date}</span>
+    </div>
+  )
+}
+
+// ─── Cancel / Renew Subscription Modal ─────────────────────────────────────
+function SubscriptionActionModal({ sub, mode, onClose, onDone }) {
+  const isCancel = mode === 'cancel'
+  const [note, setNote] = useState('')
+  const [loading, setLoading] = useState(false)
+  const [err, setErr] = useState('')
+
+  async function confirm() {
+    setLoading(true)
+    setErr('')
+    try {
+      const res = isCancel
+        ? await adminLabourSubscriptionsApi.cancelSubscription(sub._id, note.trim())
+        : await adminLabourSubscriptionsApi.renewSubscription(sub._id, note.trim())
+      onDone(res?.message || (isCancel ? 'Subscription cancelled' : 'Subscription renewed'))
+    } catch (e) {
+      setErr(friendlyMessage(e, { fallback: isCancel ? 'Could not cancel the subscription' : 'Could not renew the subscription' }))
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-end justify-center p-0 backdrop-blur-sm sm:items-center sm:p-4" role="dialog" aria-modal>
+      <button type="button" className="absolute inset-0 bg-slate-950/40" onClick={onClose} aria-label="Close" />
+      <motion.div
+        initial={{ opacity: 0, scale: 0.95, y: 16 }}
+        animate={{ opacity: 1, scale: 1, y: 0 }}
+        className="relative z-10 w-full max-w-md overflow-hidden rounded-t-3xl border border-slate-200/80 bg-white shadow-2xl sm:rounded-3xl"
+      >
+        <div className="flex items-center justify-between border-b border-slate-100 bg-slate-50/50 px-6 py-4">
+          <div>
+            <h3 className="text-base font-extrabold text-slate-900">{isCancel ? 'Cancel subscription' : 'Renew subscription'}</h3>
+            <p className="text-xs font-medium text-slate-500">{sub.labour?.fullName || 'Worker'} • {sub.date}{sub.endDate && sub.endDate !== sub.date ? ` → ${sub.endDate}` : ''}</p>
+          </div>
+          <button type="button" onClick={onClose} className="flex h-8 w-8 items-center justify-center rounded-xl border border-slate-200 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700">
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+        <div className="space-y-4 p-6">
+          <div className={`rounded-xl border px-3.5 py-3 text-xs font-medium leading-relaxed ${isCancel ? 'border-red-200 bg-red-50 text-red-900' : 'border-emerald-200 bg-emerald-50 text-emerald-900'}`}>
+            {isCancel
+              ? 'The worker stops receiving job offers under this subscription straight away and is notified. No money is refunded automatically — use the refund actions if the worker should get money back.'
+              : 'A new complimentary period of the same length is added, starting today (or right after the current active period ends). The worker is notified. No charge is made.'}
+          </div>
+          <div>
+            <label className="mb-1.5 block text-xs font-bold text-slate-700">Note {isCancel ? '(shown to the worker)' : '(optional)'}</label>
+            <textarea
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+              maxLength={300}
+              rows={3}
+              placeholder={isCancel ? 'Reason for cancelling…' : 'Reason for renewing…'}
+              className="w-full resize-none rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm outline-none focus:border-brand"
+            />
+          </div>
+          {err ? <p className="rounded-xl bg-rose-50 px-3.5 py-2.5 text-xs font-semibold text-rose-700">{err}</p> : null}
+          <div className="grid grid-cols-2 gap-3">
+            <button type="button" onClick={onClose} disabled={loading} className="rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-bold text-slate-700 transition hover:bg-slate-50 disabled:opacity-50">
+              Back
+            </button>
+            <button
+              type="button"
+              onClick={confirm}
+              disabled={loading}
+              className={`inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-bold text-white transition disabled:opacity-60 ${isCancel ? 'bg-red-600 hover:bg-red-700' : 'bg-emerald-600 hover:bg-emerald-700'}`}
+            >
+              {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : isCancel ? <XCircle className="h-4 w-4" /> : <RefreshCw className="h-4 w-4" />}
+              {isCancel ? 'Cancel subscription' : 'Renew'}
+            </button>
+          </div>
+        </div>
+      </motion.div>
     </div>
   )
 }
@@ -542,6 +620,7 @@ export function AdminLabourSubscriptionsPage() {
 
   // Modal State
   const [actionSub, setActionSub] = useState(null)
+  const [subAction, setSubAction] = useState(null) // { sub, mode: 'cancel' | 'renew' }
   const [toast, setToast] = useState({ message: '', variant: 'success' })
   const [showPlanModal, setShowPlanModal] = useState(false)
   const [editingPlan, setEditingPlan] = useState(null)
@@ -946,6 +1025,7 @@ export function AdminLabourSubscriptionsPage() {
               <option value="active">Active</option>
               <option value="expired">Expired</option>
               <option value="refunded">Refunded</option>
+              <option value="cancelled">Cancelled</option>
             </select>
 
             {/* Refund Status Filter */}
@@ -1097,7 +1177,7 @@ export function AdminLabourSubscriptionsPage() {
                     <th className="px-5 py-3.5">Sub Status</th>
                     <th className="px-5 py-3.5">Refund Status</th>
                     {activeTab === 'history' && <th className="px-5 py-3.5">Handled By</th>}
-                    <th className="px-5 py-3.5 text-right">Action</th>
+                    <th className="px-5 py-3.5 text-right">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 bg-white">
@@ -1142,18 +1222,38 @@ export function AdminLabourSubscriptionsPage() {
                           </td>
                         )}
                         <td className="px-5 py-3.5 text-right">
-                          {canManage ? (
-                            <button
-                              type="button"
-                              onClick={() => setActionSub(sub)}
-                              className="inline-flex items-center gap-1.5 rounded-xl bg-brand px-3 py-1.5 text-xs font-bold text-white shadow-2xs transition hover:bg-brand/90"
-                            >
-                              <RotateCcw className="h-3.5 w-3.5" />
-                              Manage
-                            </button>
-                          ) : (
-                            <span className="text-xs text-slate-400 font-mono">—</span>
-                          )}
+                          <div className="flex flex-wrap items-center justify-end gap-1.5">
+                            {canManage ? (
+                              <button
+                                type="button"
+                                onClick={() => setActionSub(sub)}
+                                className="inline-flex items-center gap-1.5 rounded-xl bg-brand px-3 py-1.5 text-xs font-bold text-white shadow-2xs transition hover:bg-brand/90"
+                              >
+                                <RotateCcw className="h-3.5 w-3.5" />
+                                Refund
+                              </button>
+                            ) : null}
+                            {sub.status !== 'refunded' ? (
+                              <button
+                                type="button"
+                                onClick={() => setSubAction({ sub, mode: 'renew' })}
+                                className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-bold text-emerald-700 transition hover:bg-emerald-100"
+                              >
+                                <RefreshCw className="h-3.5 w-3.5" />
+                                Renew
+                              </button>
+                            ) : null}
+                            {sub.status === 'active' ? (
+                              <button
+                                type="button"
+                                onClick={() => setSubAction({ sub, mode: 'cancel' })}
+                                className="inline-flex items-center gap-1.5 rounded-xl border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-bold text-red-700 transition hover:bg-red-100"
+                              >
+                                <XCircle className="h-3.5 w-3.5" />
+                                Cancel
+                              </button>
+                            ) : null}
+                          </div>
                         </td>
                       </tr>
                     )
@@ -1257,6 +1357,20 @@ export function AdminLabourSubscriptionsPage() {
           onClose={() => setActionSub(null)}
           onDone={(msg) => {
             setActionSub(null)
+            showToast(msg, 'success')
+            fetchStats()
+            fetchData()
+          }}
+        />
+      )}
+
+      {subAction && (
+        <SubscriptionActionModal
+          sub={subAction.sub}
+          mode={subAction.mode}
+          onClose={() => setSubAction(null)}
+          onDone={(msg) => {
+            setSubAction(null)
             showToast(msg, 'success')
             fetchStats()
             fetchData()

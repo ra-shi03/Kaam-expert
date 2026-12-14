@@ -9,10 +9,11 @@ import {
 } from 'lucide-react'
 import { GlassPanel } from '../../components/ui/GlassPanel.jsx'
 import { apiRequest } from '../../api/http.js'
+import { getRevenueSummary } from '../../api/adminReportsApi.js'
 import { BookingInvoiceModal } from '../../components/app/BookingInvoiceModal.jsx'
 import { friendlyMessage } from '../../lib/friendlyError.js'
 
-const BOOKING_STATUSES = ['ALL', 'CREATED', 'ACCEPTED', 'STARTED', 'COMPLETED', 'CANCELLED']
+const BOOKING_STATUSES = ['ALL', 'CREATED', 'ACCEPTED', 'EN_ROUTE', 'STARTED', 'COMPLETED', 'CANCELLED', 'FAILED']
 
 export function AdminBillingPage() {
   const [bookings, setBookings] = useState([])
@@ -21,12 +22,19 @@ export function AdminBillingPage() {
   const [statusFilter, setStatusFilter] = useState('ALL')
   const [typeFilter, setTypeFilter] = useState('ALL') // ALL, contractor, individual
   const [page, setPage] = useState(1)
+  const [revenue, setRevenue] = useState(null)
   const limit = 15
 
   // Generate invoice form
   const [generatingId, setGeneratingId] = useState(null)
   const [genMsg, setGenMsg] = useState({ type: '', text: '' })
   const [invoiceModalData, setInvoiceModalData] = useState(null)
+
+  useEffect(() => {
+    getRevenueSummary()
+      .then((res) => setRevenue(res?.data || null))
+      .catch(() => setRevenue(null))
+  }, [])
 
   const loadBookings = useCallback(async () => {
     try {
@@ -88,6 +96,33 @@ export function AdminBillingPage() {
         <p className="text-gray-500 mt-1">Manage transaction details, customer and contractor bookings, and generate invoices</p>
       </div>
 
+      {/* Revenue summary */}
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
+        <div className="overflow-hidden rounded-2xl border border-emerald-200 bg-emerald-50/60 p-5 shadow-sm sm:col-span-2 lg:col-span-5">
+          <p className="text-xs font-bold uppercase tracking-wider text-emerald-800/70">Total Revenue</p>
+          <div className="mt-2 flex flex-wrap items-baseline gap-x-3 gap-y-1">
+            <span className="text-3xl font-black text-emerald-700">
+              {revenue ? `₹${revenue.totalRevenue.toLocaleString('en-IN')}` : '...'}
+            </span>
+            <span className="text-xs font-semibold text-emerald-800/60">Commission + Platform Fee + GST + Subscription</span>
+          </div>
+        </div>
+        {[
+          { label: 'Commission', key: 'commission', cls: 'border-blue-100 bg-blue-50/50 text-blue-700', sub: 'text-blue-800/70', note: 'Completed online bookings' },
+          { label: 'Platform Fee', key: 'platformFee', cls: 'border-indigo-100 bg-indigo-50/50 text-indigo-700', sub: 'text-indigo-800/70', note: 'Completed online bookings' },
+          { label: 'GST', key: 'gst', cls: 'border-violet-100 bg-violet-50/50 text-violet-700', sub: 'text-violet-800/70', note: 'Collected on bookings' },
+          { label: 'Subscription', key: 'subscription', cls: 'border-amber-100 bg-amber-50/50 text-amber-700', sub: 'text-amber-800/70', note: 'Labour plans purchased' },
+        ].map((c) => (
+          <div key={c.key} className={`overflow-hidden rounded-2xl border p-5 shadow-sm ${c.cls.split(' ').slice(0, 2).join(' ')}`}>
+            <p className={`text-xs font-bold uppercase tracking-wider ${c.sub}`}>{c.label}</p>
+            <p className={`mt-2 text-2xl font-black ${c.cls.split(' ')[2]}`}>
+              {revenue ? `₹${revenue[c.key].toLocaleString('en-IN')}` : '...'}
+            </p>
+            <p className="mt-1 text-[11px] font-medium text-slate-500">{c.note}</p>
+          </div>
+        ))}
+      </div>
+
       {genMsg.text && (
         <div
           className={`p-3 rounded-lg text-sm flex items-start gap-2 ${
@@ -113,7 +148,7 @@ export function AdminBillingPage() {
                 statusFilter === s ? 'bg-brand text-white' : 'bg-white border border-gray-200 text-gray-600 hover:bg-gray-50'
               }`}
             >
-              {s.toLowerCase()}
+              {s.replace('_', ' ').toLowerCase()}
             </button>
           ))}
         </div>
@@ -215,10 +250,13 @@ export function AdminBillingPage() {
                     <td className="px-4 py-3.5">
                        <span className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-medium ${
                          b.status === 'COMPLETED' ? 'bg-green-100 text-green-700' :
+                         b.status === 'FAILED' ? 'bg-red-600 text-white' :
                          b.status === 'CANCELLED' ? 'bg-red-100 text-red-700' :
+                         b.status === 'EN_ROUTE' ? 'bg-amber-100 text-amber-700' :
+                         b.status === 'STARTED' ? 'bg-indigo-100 text-indigo-700' :
                          'bg-blue-100 text-blue-700'
                        }`}>
-                         {b.status}
+                         {String(b.status || '').replace('_', ' ')}
                        </span>
                     </td>
                     <td className="px-4 py-3.5">

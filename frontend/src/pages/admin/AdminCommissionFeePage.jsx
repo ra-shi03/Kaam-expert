@@ -98,6 +98,7 @@ export function AdminCommissionFeePage() {
     let allTime = 0
     let currentMonth = 0
     let totalPlatformFees = 0
+    let totalGst = 0
     let totalServiceAmount = 0
     let validCount = 0
     
@@ -110,6 +111,7 @@ export function AdminCommissionFeePage() {
         const fee = b.commissionAmount
         allTime += fee
         totalPlatformFees += (b.platformFee || 0)
+        totalGst += (b.taxes || 0)
         totalServiceAmount += (b.basePrice || 0)
         validCount++
         
@@ -150,7 +152,7 @@ export function AdminCommissionFeePage() {
       .slice(0, 5)
 
     return { 
-      metrics: { allTime, currentMonth, filteredTotal, average, totalPlatformFees, totalServiceAmount },
+      metrics: { allTime, currentMonth, filteredTotal, average, totalPlatformFees, totalServiceAmount, totalGst, totalEarning: allTime + totalPlatformFees + totalGst },
       topLabourers: topLabourersArray,
       topServices: topServicesArray
     }
@@ -160,7 +162,7 @@ export function AdminCommissionFeePage() {
   const handleExportCSV = () => {
     if (filteredBookings.length === 0) return
     
-    const headers = ['Booking ID', 'Date', 'Customer Name', 'Labour Name', 'Service', 'Total Amount', 'Platform Fee', 'Commission', 'Labour Share']
+    const headers = ['Booking ID', 'Date', 'Customer Name', 'Labour Name', 'Service', 'Total Amount', 'Platform Fee', 'GST', 'Commission', 'Labour Share']
     const rows = filteredBookings.map(b => [
       b._id,
       new Date(b.createdAt).toLocaleDateString(),
@@ -169,6 +171,7 @@ export function AdminCommissionFeePage() {
       b.serviceId?.name || 'N/A',
       b.totalAmount || 0,
       b.platformFee || 0,
+      b.taxes || 0,
       b.commissionAmount || 0,
       b.laborShare || 0
     ])
@@ -235,7 +238,15 @@ export function AdminCommissionFeePage() {
       </div>
 
       {/* KPI Cards */}
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="overflow-hidden rounded-2xl border border-emerald-200 bg-emerald-50/60 p-5 shadow-sm sm:col-span-2 lg:col-span-3">
+          <p className="text-xs font-bold uppercase tracking-wider text-emerald-800/70">Total Admin Earning</p>
+          <div className="mt-2 flex items-baseline gap-2">
+            <span className="text-3xl font-black text-emerald-700">₹{loading ? '...' : metrics.totalEarning.toLocaleString('en-IN')}</span>
+            <span className="text-xs font-semibold text-emerald-800/60">Commission + Platform Fee + GST</span>
+          </div>
+        </div>
+
         <div className="overflow-hidden rounded-2xl border border-blue-100 bg-blue-50/50 p-5 shadow-sm">
           <p className="text-xs font-bold uppercase tracking-wider text-blue-800/70">Total Commission</p>
           <div className="mt-2 flex items-baseline gap-2">
@@ -250,6 +261,13 @@ export function AdminCommissionFeePage() {
           </div>
         </div>
         
+        <div className="overflow-hidden rounded-2xl border border-violet-100 bg-violet-50/50 p-5 shadow-sm">
+          <p className="text-xs font-bold uppercase tracking-wider text-violet-800/70">GST Collected</p>
+          <div className="mt-2 flex items-baseline gap-2">
+            <span className="text-3xl font-black text-violet-700">₹{loading ? '...' : metrics.totalGst.toLocaleString('en-IN')}</span>
+          </div>
+        </div>
+
         <div className="overflow-hidden rounded-2xl border border-blue-100 bg-blue-50/50 p-5 shadow-sm">
           <p className="text-xs font-bold uppercase tracking-wider text-blue-800/70">Service Amount</p>
           <div className="mt-2 flex items-baseline gap-2">
@@ -365,6 +383,7 @@ export function AdminCommissionFeePage() {
                   <th className="px-6 py-3 font-semibold">Customer</th>
                   <th className="px-6 py-3 font-semibold">Labour</th>
                   <th className="px-6 py-3 font-semibold">Service</th>
+                  <th className="px-6 py-3 font-semibold text-right">GST</th>
                   <th className="px-6 py-3 font-semibold text-right">Commission</th>
                 </tr>
               </thead>
@@ -402,13 +421,16 @@ export function AdminCommissionFeePage() {
                         </span>
                       </td>
                       <td className="px-6 py-4 text-right">
+                        <p className="font-semibold text-violet-600">₹{(b.taxes || 0).toLocaleString('en-IN')}</p>
+                      </td>
+                      <td className="px-6 py-4 text-right">
                         <p className="font-bold text-blue-600">+ ₹{(b.commissionAmount || 0).toLocaleString('en-IN')}</p>
                       </td>
                     </tr>
                   ))
                 ) : (
                   <tr>
-                    <td colSpan="5" className="px-6 py-8 text-center text-slate-500">
+                    <td colSpan="6" className="px-6 py-8 text-center text-slate-500">
                       No matching commission transactions found.
                     </td>
                   </tr>
@@ -525,6 +547,16 @@ export function AdminCommissionFeePage() {
                     <span className="font-bold text-blue-600">₹{(selectedBooking.platformFee || 0).toLocaleString('en-IN')}</span>
                   </div>
                   
+                  <div className="flex items-center justify-between px-5 py-3.5">
+                    <div className="flex items-center gap-3">
+                      <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-violet-100 text-violet-600">
+                        <Percent className="h-4 w-4" />
+                      </div>
+                      <span className="font-semibold text-slate-700">GST / Taxes</span>
+                    </div>
+                    <span className="font-bold text-violet-600">₹{(selectedBooking.taxes || 0).toLocaleString('en-IN')}</span>
+                  </div>
+
                   <div className="flex items-center justify-between px-5 py-3.5">
                     <div className="flex items-center gap-3">
                       <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-blue-100 text-blue-600">

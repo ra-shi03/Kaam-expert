@@ -23,6 +23,27 @@ const STATUS_STYLES = {
   FAILED: 'bg-slate-100 text-slate-700 border-slate-200',
 }
 
+const WORKER_STATUS_STYLES = {
+  PENDING: { label: 'Waiting for worker', cls: 'bg-slate-100 text-slate-500 border-slate-200', dot: 'bg-slate-400' },
+  ACCEPTED: { label: 'Accepted', cls: 'bg-blue-50 text-blue-700 border-blue-200', dot: 'bg-blue-500' },
+  EN_ROUTE: { label: 'On the way', cls: 'bg-amber-50 text-amber-700 border-amber-200', dot: 'bg-amber-500 animate-pulse' },
+  STARTED: { label: 'Work in progress', cls: 'bg-indigo-50 text-indigo-700 border-indigo-200', dot: 'bg-indigo-500 animate-pulse' },
+  COMPLETED: { label: 'Completed', cls: 'bg-emerald-50 text-emerald-700 border-emerald-200', dot: 'bg-emerald-500' },
+  REJECTED: { label: 'Declined', cls: 'bg-red-50 text-red-700 border-red-200', dot: 'bg-red-500' },
+  CANCELLED: { label: 'Cancelled', cls: 'bg-red-50 text-red-700 border-red-200', dot: 'bg-red-500' },
+}
+
+/** Small pill showing one worker's current state (shown above the worker's name). */
+function WorkerStatusPill({ status }) {
+  const st = WORKER_STATUS_STYLES[status] || WORKER_STATUS_STYLES.PENDING
+  return (
+    <span className={`inline-flex w-fit items-center gap-1.5 rounded-full border px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wide ${st.cls}`}>
+      <span className={`h-1.5 w-1.5 rounded-full ${st.dot}`} aria-hidden />
+      {st.label}
+    </span>
+  )
+}
+
 export function B2cBookingCard({ booking, isLabour, onBookingChange }) {
   const navigate = useNavigate()
   const authUser = useSelector((state) => state.auth.user)
@@ -196,7 +217,8 @@ export function B2cBookingCard({ booking, isLabour, onBookingChange }) {
                         </div>
                         <div className="flex flex-col">
                           <span className="text-[10px] uppercase font-bold text-slate-400">Professional{profNum}</span>
-                          <span className={`font-bold leading-tight ${assignment ? 'text-slate-800' : 'text-slate-400'}`}>
+                          <WorkerStatusPill status={assignment ? (assignment.status || 'ACCEPTED') : 'PENDING'} />
+                          <span className={`mt-1 font-bold leading-tight ${assignment ? 'text-slate-800' : 'text-slate-400'}`}>
                             {assignment 
                               ? `${assignment.labourId?.fullName || assignment.labourId?.name || 'Assigned'}${genderText(assignment.labourId?.gender) ? ` (${genderText(assignment.labourId.gender)})` : ''} ${assignment.labourId?.phone ? `• ${assignment.labourId.phone}` : ''}`
                               : 'Pending Acceptance'}
@@ -251,7 +273,8 @@ export function B2cBookingCard({ booking, isLabour, onBookingChange }) {
                 </div>
                 <div className="flex flex-col">
                   <span className="text-[10px] uppercase font-bold text-slate-400">Professional</span>
-                  <span className="font-bold leading-tight text-slate-800">
+                  <WorkerStatusPill status={['ACCEPTED', 'EN_ROUTE', 'STARTED', 'COMPLETED'].includes(status) ? status : 'ACCEPTED'} />
+                  <span className="mt-1 font-bold leading-tight text-slate-800">
                     {`${booking.laborId?.fullName || booking.laborId?.name || 'Assigned'}${genderText(booking.laborId?.gender) ? ` (${genderText(booking.laborId.gender)})` : ''} ${booking.laborId?.phone ? `• ${booking.laborId.phone}` : ''}`}
                   </span>
                 </div>
