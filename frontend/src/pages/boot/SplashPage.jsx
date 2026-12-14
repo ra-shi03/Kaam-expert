@@ -94,7 +94,7 @@ export function SplashPage() {
         <button
           type="button"
           onClick={continueToNext}
-          className="lc-splash-skip absolute bottom-[max(1.25rem,env(safe-area-inset-bottom))]"
+          className="-splash-skip absolute bottom-[max(1.25rem,env(safe-area-inset-bottom))]"
         >
           Skip
         </button>
