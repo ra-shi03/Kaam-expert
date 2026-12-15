@@ -591,6 +591,14 @@ function BookingDetailsModal({ booking, onClose }) {
       ? (booking.zoneDiscountLabel || `${discountPercent}% Off`)
       : (booking.maxHourDiscount > 0 ? 'Max-Hour Discount' : (discountPercent > 0 ? `${discountPercent}% Off` : 'Admin Discount')))
 
+  // Cancelled / unmatched before any worker took the job: OTPs, work photos and the worker split don't apply
+  const noWorkerInvolved =
+    ['CANCELLED', 'FAILED', 'CREATED', 'BROADCASTING'].includes(booking.status) &&
+    !booking.startWorkImage &&
+    !booking.endWorkImage &&
+    !booking.laborId &&
+    !(booking.assignments || []).some((a) => a?.laborId || a?.status === 'ACCEPTED')
+
   // Commission and Labour Share calculations
   const effectiveCommission = completedBill.isContractorBooking
     ? Math.round(completedBill.completedBasePrice * 0.10)
@@ -867,7 +875,7 @@ function BookingDetailsModal({ booking, onClose }) {
             </div>
           )}
 
-          {(!booking.assignments || booking.assignments.length === 0) && (
+          {(!booking.assignments || booking.assignments.length === 0) && !noWorkerInvolved && (
             <>
               <div className="border-t border-slate-100 pt-4 grid grid-cols-2 gap-4">
                 <div>
@@ -993,6 +1001,7 @@ function BookingDetailsModal({ booking, onClose }) {
                 )}
               </>
             )}
+            {!noWorkerInvolved && (<>
             <div className="flex justify-between text-xs text-slate-600 py-1 mt-2">
               <span>Commission (Admin) {effectiveCommissionPercent ? `(${effectiveCommissionPercent}%)` : ''}:</span>
               <span className="font-semibold text-brand">
@@ -1005,6 +1014,7 @@ function BookingDetailsModal({ booking, onClose }) {
                 ₹{effectiveLaborShare}
               </span>
             </div>
+            </>)}
           </div>
         </div>
       </div>
