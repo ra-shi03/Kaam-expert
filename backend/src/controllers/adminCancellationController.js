@@ -84,7 +84,7 @@ export const listCancellations = asyncHandler(async (req, res) => {
   const page = Math.max(1, Number(req.query.page) || 1)
   const limit = Math.min(50, Math.max(1, Number(req.query.limit) || 15))
   const query = { status: 'CANCELLED', 'cancellation.cancelledAt': { $exists: true } }
-  if (['customer', 'contractor'].includes(req.query.role)) query['cancellation.cancelledByRole'] = req.query.role
+  if (['customer', 'contractor', 'system'].includes(req.query.role)) query['cancellation.cancelledByRole'] = req.query.role
   if (req.query.reason) query['cancellation.reasonCode'] = String(req.query.reason).toUpperCase()
   if (req.query.startDate || req.query.endDate) {
     query['cancellation.cancelledAt'] = {

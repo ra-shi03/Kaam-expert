@@ -238,6 +238,7 @@ export const acceptBroadcast = asyncHandler(async (req, res) => {
     slotPrice: isContractorBooking ? (assignedSlotPrice || (assignedPricePerHour * (booking.duration || booking.hours || 1))) : undefined,
     labourShare: assignedLabourShare,
     status: 'ACCEPTED',
+    acceptedAt: new Date(),
     startOtp,
     completionOtp
   })

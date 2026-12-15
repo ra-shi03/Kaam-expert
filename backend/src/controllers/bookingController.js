@@ -961,7 +961,8 @@ export const updateBookingStatus = asyncHandler(async (req, res) => {
 
   // Calculate top-level booking status based on assignments if it's a bulk booking
   if (booking.assignments && booking.assignments.length > 0) {
-    const allStatuses = booking.assignments.map(a => a.status);
+    // Workers removed (cancelled / rejected / no-show) no longer count towards the booking's overall status
+    const allStatuses = booking.assignments.map(a => a.status).filter(s => s !== 'CANCELLED' && s !== 'REJECTED');
     const expectedQuantity = booking.quantity || 1;
     if (allStatuses.length > 0 && allStatuses.every(s => s === 'COMPLETED')) {
       booking.status = 'COMPLETED';

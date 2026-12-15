@@ -9,6 +9,7 @@ import { refundBookingWalletUsage } from '../services/walletService.js'
 import { emitToUser, getIo } from '../socket.js'
 import { User } from '../models/User.js'
 import { SystemSetting } from '../models/SystemSetting.js'
+import { runNoShowSweep } from '../services/noShowService.js'
 
 // Alias for readability — this is the shared set from broadcastService
 const activeTimeouts = activeBroadcastTimeouts
@@ -48,6 +49,10 @@ export function initBroadcastCron() {
           notifyBookingFailed(b, 'Expired')
         }
       }
+
+      // ===== 1a. NO-SHOW CLEANUP: accepted jobs the worker never started =====
+      // Automatic no-show removal is OFF unless NOSHOW_AUTO_ENABLED=true (existing flow stays unchanged)
+      if (process.env.NOSHOW_AUTO_ENABLED === 'true') await runNoShowSweep(now).catch((err) => console.error('[NOSHOW] sweep failed:', err?.message || err))
 
       // ===== 1b. SCHEDULED-JOB REMINDERS (1 hour / 15 min before) =====
       await runJobReminders(now)
