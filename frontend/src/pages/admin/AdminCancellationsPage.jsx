@@ -293,7 +293,7 @@ function CancelledTab({ refreshKey }) {
                         <p className="font-bold text-slate-900">{b.userId?.fullName || 'Unknown'}</p>
                         <p className="text-xs text-slate-500">{b.userId?.phone ? `+91 ${b.userId.phone}` : ''}</p>
                         <span className={`mt-1 inline-flex rounded-full px-2 py-0.5 text-[10px] font-extrabold uppercase ${c.cancelledByRole === 'contractor' ? 'bg-blue-100 text-blue-700' : 'bg-slate-100 text-slate-600'}`}>
-                          {c.cancelledByRole || 'customer'}
+                          {c.cancelledByRole === 'system' ? 'Auto · worker no-show' : (c.cancelledByRole || 'customer')}
                         </span>
                       </td>
                       <td className="px-4 py-3">
