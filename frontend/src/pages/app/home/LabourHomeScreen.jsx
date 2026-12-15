@@ -63,6 +63,10 @@ import { readWalletState, subscribeWallet } from '../../../lib/labourWalletStora
 import {
   buildEarningsGlance,
   buildMapQuery,
+  bookingDayKey,
+  bookingWhenLabel,
+  isBookingForToday,
+  istDateKey,
   buildUpcomingSchedule,
   formatInrFromPaise,
   LABOUR_EMERGENCY_PHONE,
@@ -331,7 +335,12 @@ export function LabourHomeScreen({ user }) {
 
 
   const todayBooking = useMemo(() => {
-    return activeBookings.find(b => ['ACCEPTED', 'ASSIGNED', 'EN_ROUTE', 'STARTED'].includes(getWorkerBookingStatus(b, user?._id)))
+    // Only a job that is due today (or already in progress). Future jobs sit in the schedule below;
+    // accepted jobs whose day has passed without being started are expired and not shown.
+    return activeBookings.find((b) => {
+      const st = getWorkerBookingStatus(b, user?._id)
+      return ['ACCEPTED', 'ASSIGNED', 'EN_ROUTE', 'STARTED'].includes(st) && isBookingForToday(b, st)
+    })
   }, [activeBookings, user?._id])
 
   const todayAssignment = useMemo(() => {
@@ -346,6 +355,7 @@ export function LabourHomeScreen({ user }) {
         role: todayBooking.subcategoryId?.name || 'Worker',
         location: todayBooking.address?.locationText || '',
         shiftLabel: todayBooking.durationKind === 'full_day' ? 'Full day shift' : 'Job',
+        whenLabel: bookingWhenLabel(todayBooking),
         rateLabel: `${formatInrFromPaise(Math.round(getLabourBookingShare(todayBooking, user?._id) * 100))} payout`,
         contractor: todayBooking.userId?.name || 'Customer',
         mapQuery: buildMapQuery(todayBooking),
@@ -359,7 +369,8 @@ export function LabourHomeScreen({ user }) {
   const todayJob = todayAssignment.job
 
   const upcomingSchedule = useMemo(() => {
-    const scheduled = activeBookings.filter(b => b.type === 'SCHEDULED' && ['ACCEPTED'].includes(getWorkerBookingStatus(b, user?._id)) && b._id !== todayBooking?._id)
+    const todayKey = istDateKey(new Date())
+    const scheduled = activeBookings.filter(b => b.type === 'SCHEDULED' && ['ACCEPTED'].includes(getWorkerBookingStatus(b, user?._id)) && b._id !== todayBooking?._id && bookingDayKey(b) >= todayKey)
     return scheduled.map(b => ({
       id: b._id,
       when: new Date(b.scheduledAt).toLocaleDateString(),
@@ -835,7 +846,7 @@ export function LabourHomeScreen({ user }) {
                 </p>
                 <p className="flex items-center gap-2 text-xs font-semibold text-slate-800">
                   <Clock className="h-3.5 w-3.5 text-brand" aria-hidden />
-                  {todayJob.shiftLabel}
+                  {[todayJob.whenLabel, todayJob.shiftLabel].filter(Boolean).join(' · ')}
                 </p>
                 {todayJob.rateLabel ? (
                   <p className="text-xs font-bold text-brand">{todayJob.rateLabel}</p>

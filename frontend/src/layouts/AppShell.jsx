@@ -14,6 +14,7 @@ import {
 import { KYC_STATUS, ROLE_LABELS, USER_ROLES } from '../constants/userRoles.js'
 import { AppAmbientBackground } from '../components/app/AppAmbientBackground.jsx'
 import { AppPageTransition } from '../components/app/AppPageTransition.jsx'
+import { PullToRefresh } from '../components/app/PullToRefresh.jsx'
 import { appSpring } from '../components/app/appMotion.js'
 import { GlassPanel } from '../components/ui/GlassPanel.jsx'
 import { AppBottomNav } from '../components/app-ui/navigation/AppBottomNav.jsx'
@@ -384,6 +385,7 @@ function AppShellContent({ kycLocked }) {
       </AnimatePresence>
 
       <SignOutConfirmModal open={signOutOpen} onClose={() => setSignOutOpen(false)} />
+      <PullToRefresh />
 
       <div className="relative z-10 mx-auto flex min-h-dvh w-full max-w-lg flex-col">
         {isIndividualAppHome ? (

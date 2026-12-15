@@ -163,3 +163,43 @@ export function buildMapQuery(booking) {
   if (Number.isFinite(lat) && Number.isFinite(lng)) return `${lat},${lng}`
   return encodeURIComponent('construction site')
 }
+
+const IST = 'Asia/Kolkata'
+
+/** YYYY-MM-DD for a date in IST (en-CA gives that format). */
+export function istDateKey(value) {
+  const d = value instanceof Date ? value : new Date(value)
+  if (Number.isNaN(d.getTime())) return ''
+  return d.toLocaleDateString('en-CA', { timeZone: IST })
+}
+
+/** The day a booking is meant for: its scheduled date, or the day it was created for instant jobs. */
+export function bookingDayKey(booking) {
+  const isScheduled = String(booking?.type || '').toUpperCase() === 'SCHEDULED' && booking?.scheduledAt
+  return istDateKey(isScheduled ? booking.scheduledAt : booking?.createdAt)
+}
+
+/**
+ * Should this accepted booking appear in "Today's assignment"?
+ * - In progress (on the way / started): always.
+ * - Not started yet: only if it is for today. Future jobs belong to the schedule, past ones are expired.
+ */
+export function isBookingForToday(booking, workerStatus) {
+  if (['EN_ROUTE', 'STARTED'].includes(workerStatus)) return true
+  return bookingDayKey(booking) === istDateKey(new Date())
+}
+
+/** "Today · 10:00 AM", "Wed, 17 Dec · 10:00 AM" — when the job is due. */
+export function bookingWhenLabel(booking) {
+  const isScheduled = String(booking?.type || '').toUpperCase() === 'SCHEDULED' && booking?.scheduledAt
+  const when = new Date(isScheduled ? booking.scheduledAt : booking?.createdAt)
+  if (Number.isNaN(when.getTime())) return booking?.timeSlot || ''
+  const todayKey = istDateKey(new Date())
+  const dayKey = istDateKey(when)
+  const dayLabel = dayKey === todayKey
+    ? 'Today'
+    : when.toLocaleDateString('en-IN', { timeZone: IST, weekday: 'short', day: 'numeric', month: 'short' })
+  if (!isScheduled) return `${dayLabel} · Instant`
+  const time = when.toLocaleTimeString('en-IN', { timeZone: IST, hour: 'numeric', minute: '2-digit', hour12: true }).toUpperCase()
+  return `${dayLabel} · ${time}`
+}
