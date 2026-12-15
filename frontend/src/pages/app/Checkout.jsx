@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState, useRef, useMemo } from 'react'
+import { withWebViewSafeCheckout } from '../../lib/razorpayWebView.js'
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import {
@@ -333,7 +334,7 @@ export function Checkout() {
         theme: { color: '#002b5c' },
       }
 
-      const rzp = new window.Razorpay(options)
+      const rzp = new window.Razorpay(withWebViewSafeCheckout(options))
       rzp.open()
     } catch (err) {
       setSubmitError(err instanceof ApiError ? err.message : friendlyMessage(err, { fallback: 'Booking failed' }))

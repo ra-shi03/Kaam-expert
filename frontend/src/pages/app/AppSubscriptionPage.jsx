@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { withWebViewSafeCheckout } from '../../lib/razorpayWebView.js'
 import { motion, AnimatePresence } from 'framer-motion'
 import {
   AlertTriangle,
@@ -197,7 +198,7 @@ export function AppSubscriptionPage() {
         theme: { color: '#002B5C' },
       }
 
-      const rzp = new window.Razorpay(options)
+      const rzp = new window.Razorpay(withWebViewSafeCheckout(options))
       rzp.on('payment.failed', (r) => showToast(r.error.description || 'Payment failed', 'error'))
       rzp.open()
     } catch (err) {

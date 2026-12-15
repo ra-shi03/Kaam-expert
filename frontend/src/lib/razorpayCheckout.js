@@ -1,4 +1,5 @@
 import { paymentsApi } from '../api/paymentsApi.js'
+import { withWebViewSafeCheckout } from './razorpayWebView.js'
 
 export function loadRazorpay() {
   return new Promise((resolve) => {
@@ -35,7 +36,7 @@ export async function payWithRazorpay({ amount, purpose, description, prefill, e
   if (!(await loadRazorpay())) throw new Error('Payment gateway failed to load')
 
   return new Promise((resolve, reject) => {
-    const rzp = new window.Razorpay({
+    const rzp = new window.Razorpay(withWebViewSafeCheckout({
       key: initRes.data?.keyId || import.meta.env.VITE_RAZORPAY_KEY_ID,
       amount: order.amount,
       currency: order.currency || 'INR',
@@ -54,7 +55,8 @@ export async function payWithRazorpay({ amount, purpose, description, prefill, e
       },
       modal: { ondismiss: () => resolve(null) },
       theme: { color: '#002b5c' },
-    })
+    }))
+    rzp.on('payment.failed', (r) => reject(new Error(r?.error?.description || 'Payment failed')))
     rzp.open()
   })
 }

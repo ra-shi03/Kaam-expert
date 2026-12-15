@@ -1,4 +1,5 @@
 import { GenderBadge } from '../../../components/app/GenderBadge.jsx'
+import { withWebViewSafeCheckout } from '../../../lib/razorpayWebView.js'
 import { gstError, normalizeGst, normalizePhone, phoneError } from '../../../lib/fieldValidation.js'
 import { useCallback, useEffect, useState, useRef, useMemo } from 'react'
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
@@ -1018,7 +1019,11 @@ export function IndividualBookingFlowPage() {
         theme: { color: '#002b5c' },
       }
 
-      const rzp = new window.Razorpay(options)
+      const rzp = new window.Razorpay(withWebViewSafeCheckout(options))
+      rzp.on('payment.failed', (r) => {
+        setIsPaying(false)
+        alert(r?.error?.description || 'Payment failed. Please try again.')
+      })
       rzp.open()
     } catch (err) {
       alert(friendlyMessage(err, { fallback: 'Payment failed' }))
