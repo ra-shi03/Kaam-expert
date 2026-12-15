@@ -89,7 +89,7 @@ export async function sendNotificationToUser(userId, payload, includeMobile = tr
     }
 
     // 3: Firebase push
-    const user = await User.findById(userId).select('fcmTokens fcmTokenMobile')
+    const user = await User.findById(userId).select('fcmTokens fcmTokenMobile fcmDevices')
     if (!user) return
 
     let tokens = [...(user.fcmTokens || [])]
@@ -110,7 +110,12 @@ export async function sendNotificationToUser(userId, payload, includeMobile = tr
     // by itself AND our service worker's onBackgroundMessage shows it again → every push appears twice.
     // The service worker is the single place that displays web pushes (title/body travel in `data`).
     // Native Android/iOS tokens need the `notification` block so the OS can display it while the app is closed.
-    const webTokenSet = new Set(user.fcmTokens || [])
+    // Browsers always report a userAgent when registering; a "web" token with none came from the native app
+    // (older app builds registered through the web route) and needs the native notification block to display.
+    const nativeByDevice = new Set(
+      (user.fcmDevices || []).filter((d) => d.platform !== 'web' || !String(d.userAgent || '').trim()).map((d) => d.token),
+    )
+    const webTokenSet = new Set((user.fcmTokens || []).filter((t) => !nativeByDevice.has(t)))
     const webTokens = uniqueTokens.filter((t) => webTokenSet.has(t))
     const nativeTokens = uniqueTokens.filter((t) => !webTokenSet.has(t))
     const baseMessage = {

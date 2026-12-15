@@ -17,7 +17,10 @@ export const saveToken = asyncHandler(async (req, res) => {
     return sendError(res, { message: 'Token is required', statusCode: HTTP_STATUS.BAD_REQUEST, code: 'MISSING_TOKEN' })
   }
 
-  const platform = normalizePlatform(req.body.platform)
+  let platform = normalizePlatform(req.body.platform)
+  // The native (Flutter/Dart) app calls this same route without saying it is native. Without this it was
+  // filed as a web browser, got data-only pushes, and the phone showed nothing while the app was closed.
+  if (platform === 'web' && /^Dart\//i.test(String(req.headers['user-agent'] || ''))) platform = 'android'
   // Web push tokens live in fcmTokens; native Android/iOS app tokens live in fcmTokenMobile
   const field = platform === 'web' ? 'fcmTokens' : 'fcmTokenMobile'
   const otherField = field === 'fcmTokens' ? 'fcmTokenMobile' : 'fcmTokens'
