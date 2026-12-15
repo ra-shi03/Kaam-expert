@@ -19,7 +19,22 @@ export function CancelBookingSheet({ booking, open, onClose, onCancelled }) {
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState('')
   const [done, setDone] = useState(null)
+  const [reasons, setReasons] = useState(CANCEL_REASONS)
   const textRef = useRef(null)
+
+  // Reasons are managed by admins — load the current list each time the sheet opens
+  useEffect(() => {
+    if (!open) return undefined
+    let alive = true
+    bookingsApi
+      .getCancellationReasons()
+      .then((res) => {
+        const list = res?.data?.reasons
+        if (alive && Array.isArray(list) && list.length > 0) setReasons(list)
+      })
+      .catch(() => {})
+    return () => { alive = false }
+  }, [open])
 
   useEffect(() => {
     if (open) {
@@ -142,7 +157,7 @@ export function CancelBookingSheet({ booking, open, onClose, onCancelled }) {
 
                 <div className="flex-1 overflow-y-auto px-5 py-4">
                   <div role="radiogroup" aria-label="Reason for cancelling" className="space-y-2">
-                    {CANCEL_REASONS.map((r) => {
+                    {reasons.map((r) => {
                       const selected = reasonCode === r.code
                       return (
                         <button

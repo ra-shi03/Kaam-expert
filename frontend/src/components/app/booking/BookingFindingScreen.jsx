@@ -9,7 +9,7 @@ const MESSAGES = [
   'Matching skills and pricing...',
 ]
 
-export function BookingFindingScreen({ categoryLabel }) {
+export function BookingFindingScreen({ categoryLabel, onCancel }) {
   const reduce = useReducedMotion()
   const [msgIndex, setMsgIndex] = useState(0)
 
@@ -97,6 +97,16 @@ export function BookingFindingScreen({ categoryLabel }) {
           Verified profiles
         </span>
       </div>
+
+      {onCancel ? (
+        <button
+          type="button"
+          onClick={onCancel}
+          className="mt-8 rounded-xl border border-red-200 bg-white px-6 py-2.5 text-sm font-bold text-red-600 shadow-sm active:scale-[0.98]"
+        >
+          Cancel booking
+        </button>
+      ) : null}
     </motion.div>
   )
 }

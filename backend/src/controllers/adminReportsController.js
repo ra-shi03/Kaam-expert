@@ -155,7 +155,7 @@ export const getReportsData = async (req, res) => {
           const declined = Array.isArray(b.rejectedBy) ? b.rejectedBy.length : 0
           reasonDetail = notified > 0 ? `${notified} worker${notified === 1 ? '' : 's'} notified, ${declined} declined` : 'No workers could be notified'
         } else if (b.status === 'CANCELLED') {
-          reason = c ? (c.reasonCode === 'OTHER' ? c.reasonText || 'Other' : CANCELLATION_REASON_LABELS[c.reasonCode] || c.reasonText || 'Not specified') : 'Cancelled (no reason recorded)'
+          reason = c ? (c.reasonCode === 'OTHER' ? c.reasonText || 'Other' : c.reasonLabel || CANCELLATION_REASON_LABELS[c.reasonCode] || c.reasonText || 'Not specified') : 'Cancelled (no reason recorded)'
           reasonDetail = c?.cancelledAt ? `Cancelled by ${c.cancelledByRole || 'customer'} on ${new Date(c.cancelledAt).toISOString().slice(0, 16).replace('T', ' ')}` : ''
         }
         return {

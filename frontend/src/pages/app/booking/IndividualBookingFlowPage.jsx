@@ -46,6 +46,7 @@ function loadRazorpay() {
   })
 }
 import { uploadMedia, assetUrlFromUpload } from '../../../api/uploadApi.js'
+import { CancelBookingSheet } from '../../../components/app/CancelBookingSheet.jsx'
 import { BookingFindingScreen } from '../../../components/app/booking/BookingFindingScreen.jsx'
 import { BookingTypeSheet } from '../../../components/app/booking/BookingTypeSheet.jsx'
 import { BookingStepProgress } from '../../../components/app/booking/BookingStepProgress.jsx'
@@ -139,6 +140,7 @@ export function IndividualBookingFlowPage() {
   }, [bookingIdParam, activeBookingId])
 
   const [noMatch, setNoMatch] = useState(false)
+  const [cancelSheetOpen, setCancelSheetOpen] = useState(false)
   const [imageFiles, setImageFiles] = useState([])
   const [availableServicesList, setAvailableServicesList] = useState(() => {
     const cached = getCachedLabourCategoriesGrouped()
@@ -1257,6 +1259,20 @@ export function IndividualBookingFlowPage() {
           categoryLabel={draft.categoryName}
           onComplete={() => { }}
           onNoMatch={() => { }}
+          onCancel={activeBookingId ? () => setCancelSheetOpen(true) : undefined}
+        />
+        <CancelBookingSheet
+          booking={activeBooking || { _id: activeBookingId }}
+          open={cancelSheetOpen}
+          onClose={() => setCancelSheetOpen(false)}
+          onCancelled={(updated, opts) => {
+            setCancelSheetOpen(false)
+            if (updated || opts?.refresh) {
+              scrollAppToTop()
+              clearBookingDraft()
+              navigate('/app/my-bookings', { replace: true })
+            }
+          }}
         />
       </div>
     )

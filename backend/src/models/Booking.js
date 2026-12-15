@@ -170,6 +170,7 @@ const bookingSchema = new mongoose.Schema(
       cancelledBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
       cancelledByRole: { type: String },
       reasonCode: { type: String },
+      reasonLabel: { type: String }, // wording at the time, so history survives admin edits
       reasonText: { type: String, trim: true, maxlength: 300 },
       cancelledAt: { type: Date },
       // set when money paid through the gateway (not the wallet) needs a manual refund

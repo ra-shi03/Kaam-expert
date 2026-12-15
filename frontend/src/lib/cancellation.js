@@ -16,7 +16,7 @@ export function cancellationReasonText(booking) {
   const c = booking?.cancellation
   if (!c) return ''
   if (c.reasonCode === 'OTHER') return c.reasonText || 'Other'
-  return CANCEL_REASON_LABELS[c.reasonCode] || c.reasonText || 'Not specified'
+  return c.reasonLabel || CANCEL_REASON_LABELS[c.reasonCode] || c.reasonText || 'Not specified'
 }
 
 /**

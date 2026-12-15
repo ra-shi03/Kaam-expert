@@ -512,7 +512,7 @@ function CancellationInfo({ booking, compact = false }) {
   }
   return (
     <div className={`rounded-xl border border-rose-200 bg-rose-50/70 ${compact ? 'mt-2 px-3 py-2' : 'p-3'}`}>
-      <p className="text-[10px] font-extrabold uppercase tracking-wider text-rose-600">Cancelled by customer</p>
+      <p className="text-[10px] font-extrabold uppercase tracking-wider text-rose-600">Cancelled by {c.cancelledByRole || 'customer'}</p>
       <p className="mt-1 text-xs font-bold text-slate-900">
         {who}{role}{booking.userId?.phone ? ` · ${booking.userId.phone}` : ''}
       </p>

@@ -23,6 +23,10 @@ export const bookingsApi = {
     return apiRequest('/bookings/me', { method: 'GET' })
   },
   
+  getCancellationReasons: () => {
+    return apiRequest('/bookings/cancellation-reasons', { method: 'GET' })
+  },
+
   cancelBooking: (id, { reasonCode, reasonText }) => {
     return apiRequest(`/bookings/${id}/cancel`, { method: 'POST', body: { reasonCode, reasonText } })
   },

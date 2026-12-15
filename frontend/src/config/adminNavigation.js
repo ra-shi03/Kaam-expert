@@ -97,6 +97,7 @@ export const ADMIN_NAV_SECTIONS = [
       { to: '/admin/cash-management', label: 'Cash Management', icon: Wallet },
       { to: '/admin/labour-subscriptions', label: 'Labour Subscriptions', icon: CalendarDays },
       { to: '/admin/free-trials', label: 'Free Trials', icon: CalendarDays },
+      { to: '/admin/cancellations', label: 'Cancellations', icon: ClipboardList },
     ],
   },
   {
@@ -137,6 +138,7 @@ const ROUTE_TITLES = [
   { prefix: '/admin/complaints', title: 'Complaints' },
   { prefix: '/admin/settings', title: 'Settings' },
   { prefix: '/admin/banners', title: 'Banners' },
+  { prefix: '/admin/cancellations', title: 'Cancellations' },
   { prefix: '/admin/reports', title: 'Reports & analytics' },
   { prefix: '/admin/platform-fee', title: 'Platform Fee' },
   { prefix: '/admin/commission-fee', title: 'Commission Fee' },

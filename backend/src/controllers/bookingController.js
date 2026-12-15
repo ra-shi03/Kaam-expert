@@ -15,7 +15,7 @@ import { Wallet } from '../models/Wallet.js'
 import { sendNotificationToUser } from '../utils/pushNotificationHelper.js'
 import { notifyAdmins } from '../services/notificationService.js'
 import { emitToAdmins, emitToUser, getIo } from '../socket.js'
-import { CANCELLATION_REASONS, CANCELLATION_REASON_LABELS } from '../constants/cancellationReasons.js'
+import { findActiveReason, getReasonsForRole } from '../services/cancellationReasonService.js'
 
 /**
  * Resolve price for a specific slot duration.
@@ -1581,7 +1581,8 @@ export const cancelMyBooking = asyncHandler(async (req, res) => {
   const reasonCode = String(req.body?.reasonCode || '').trim().toUpperCase()
   const reasonText = String(req.body?.reasonText || '').trim().slice(0, 300)
 
-  if (!CANCELLATION_REASONS.some((r) => r.code === reasonCode)) {
+  const chosenReason = await findActiveReason(reasonCode, req.user.role)
+  if (!chosenReason) {
     return sendError(res, { message: 'Please select a reason for cancelling.', statusCode: HTTP_STATUS.BAD_REQUEST, code: 'REASON_REQUIRED' })
   }
   if (reasonCode === 'OTHER' && reasonText.length < 3) {
@@ -1611,6 +1612,7 @@ export const cancelMyBooking = asyncHandler(async (req, res) => {
           cancelledBy: req.user._id,
           cancelledByRole: req.user.role,
           reasonCode,
+          reasonLabel: chosenReason.label,
           reasonText: reasonCode === 'OTHER' ? reasonText : reasonText || undefined,
           cancelledAt: new Date(),
         },
@@ -1641,7 +1643,7 @@ export const cancelMyBooking = asyncHandler(async (req, res) => {
     await Booking.updateOne({ _id: booking._id }, { $set: { 'cancellation.refundNote': 'Online payment was already made — refund to customer needed' } })
   }
 
-  const label = CANCELLATION_REASON_LABELS[reasonCode]
+  const label = chosenReason.label
   const jobRef = String(booking._id).slice(-6).toUpperCase()
   try {
     emitToAdmins('ADMIN_BOOKINGS_UPDATED', { bookingId: booking._id, action: 'cancelled', status: 'CANCELLED' })
@@ -1668,6 +1670,6 @@ export const cancelMyBooking = asyncHandler(async (req, res) => {
   })
 })
 
-export const getCancellationReasons = asyncHandler(async (_req, res) => {
-  return sendSuccess(res, { data: { reasons: CANCELLATION_REASONS } })
+export const getCancellationReasons = asyncHandler(async (req, res) => {
+  return sendSuccess(res, { data: { reasons: await getReasonsForRole(req.user?.role) } })
 })

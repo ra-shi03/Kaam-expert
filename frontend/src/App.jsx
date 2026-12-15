@@ -28,6 +28,7 @@ const AdminSettingsPage = lazy(() => import('./pages/admin/AdminSettingsPage.jsx
 const AdminBusinessSetupPage = lazy(() => import('./pages/admin/AdminBusinessSetupPage.jsx').then((m) => ({ default: m.AdminBusinessSetupPage })))
 const AdminReportsPage = lazy(() => import('./pages/admin/AdminReportsPage.jsx').then((m) => ({ default: m.AdminReportsPage })))
 const AdminZoneManagementPage = lazy(() => import('./pages/admin/AdminZoneManagementPage.jsx').then((m) => ({ default: m.AdminZoneManagementPage })))
+const AdminCancellationsPage = lazy(() => import('./pages/admin/AdminCancellationsPage.jsx').then((m) => ({ default: m.AdminCancellationsPage })))
 const AdminBannersPage = lazy(() => import('./pages/admin/AdminBannersPage.jsx').then((m) => ({ default: m.AdminBannersPage })))
 const AdminComplaintsPage = lazy(() => import('./pages/admin/AdminComplaintsPage.jsx').then((m) => ({ default: m.AdminComplaintsPage })))
 const AdminProfilePage = lazy(() => import('./pages/admin/AdminProfilePage.jsx').then((m) => ({ default: m.AdminProfilePage })))
@@ -162,6 +163,7 @@ function App() {
 
             <Route path="billing" element={<AdminBillingPage />} />
             <Route path="banners" element={<AdminBannersPage />} />
+            <Route path="cancellations" element={<AdminCancellationsPage />} />
             <Route path="complaints" element={<AdminComplaintsPage />} />
             <Route path="profile" element={<AdminProfilePage />} />
             <Route path="reports" element={<AdminReportsPage />} />

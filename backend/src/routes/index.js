@@ -25,6 +25,7 @@ import bannerRoutes from './bannerRoutes.js'
 import adminBannerRoutes from './adminBannerRoutes.js'
 import adminReportsRoutes from './adminReportsRoutes.js'
 import adminBookingRoutes from './adminBookingRoutes.js'
+import adminCancellationRoutes from './adminCancellationRoutes.js'
 import adminSubscriptionRoutes from './adminSubscriptionRoutes.js'
 import policyRoutes from './policyRoutes.js'
 import fcmTokenRoutes from './fcmTokenRoutes.js'
@@ -63,6 +64,7 @@ router.use('/admin/complaints', adminComplaintRoutes)
 router.use('/admin/dashboard', adminDashboardRoutes)
 router.use('/admin/banners', adminBannerRoutes)
 router.use('/admin/reports', adminReportsRoutes)
+router.use('/admin/cancellations', adminCancellationRoutes)
 router.use('/admin/bookings', adminBookingRoutes)
 router.use('/admin/labour-subscriptions', adminSubscriptionRoutes)
 router.use('/admin/profile', adminProfileRoutes)
