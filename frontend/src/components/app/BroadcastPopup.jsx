@@ -226,12 +226,11 @@ export function BroadcastPopup() {
     window.addEventListener('kaam-open-broadcast', handleOpenEvent)
     document.addEventListener('visibilitychange', handleVisibility)
 
-    // Offers arrive in real time via Socket.io; only poll as a 30s fallback when the socket is disconnected
+    // Offers arrive in real time via Socket.io, but a socket can look connected while events are lost
+    // (mobile WebView, flaky network, proxy). A light 10s poll guarantees the offer still shows up.
     const timer = setInterval(() => {
-      if (document.visibilityState === 'visible' && !socketRef.current?.connected) {
-        fetchPending(true)
-      }
-    }, 30000)
+      if (document.visibilityState === 'visible') fetchPending(true)
+    }, 10000)
     const onSocketConnect = () => fetchPending(true)
     socket?.on('connect', onSocketConnect)
 

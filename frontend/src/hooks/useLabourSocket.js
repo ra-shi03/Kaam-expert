@@ -92,12 +92,10 @@ export function useLabourSocket() {
 
     const handleRefresh = () => loadPending(true)
 
-    // Real-time offers arrive via socket; poll every 30s only when socket is disconnected
+    // Real-time offers arrive via socket; also poll every 10s so a silently dropped socket can't hide an offer
     const pollTimer = window.setInterval(() => {
-      if (document.visibilityState === 'visible' && !socketRef.current?.connected) {
-        loadPending(true)
-      }
-    }, 30000)
+      if (document.visibilityState === 'visible') loadPending(true)
+    }, 10000)
 
     window.addEventListener('kaam-refresh-broadcasts', handleRefresh)
     window.addEventListener('kaam-broadcast-responded', onResponded)
