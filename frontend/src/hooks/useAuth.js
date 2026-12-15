@@ -34,7 +34,20 @@ export function useAuth() {
     const fcmToken = localStorage.getItem('fcm_token_web')
     if (fcmToken) localStorage.removeItem('fcm_token_web')
 
-    // 1. Immediately clear local session state so routes update synchronously
+    // 1. Fire the server sign-out first (it revokes the token), using the captured token
+    const authHeaders = activeAuthToken ? { Authorization: `Bearer ${activeAuthToken}` } : {}
+    const serverCleanup = Promise.allSettled([
+      activeAuthToken ? apiRequest('/auth/logout', { method: 'POST', headers: authHeaders }) : null,
+      fcmToken && activeAuthToken
+        ? apiRequest('/fcm-tokens/remove', {
+            method: 'DELETE',
+            body: { token: fcmToken, platform: 'web' },
+            headers: authHeaders,
+          })
+        : null,
+    ])
+
+    // 2. Clear local session state so routes update synchronously
     clearBootRole()
     setBootRoleState(null)
     dispatch(clearSession())
@@ -44,20 +57,7 @@ export function useAuth() {
       // Ignore if store is not ready
     }
 
-    // 2. Perform backend cleanup asynchronously with the captured token
-    const authHeaders = activeAuthToken ? { Authorization: `Bearer ${activeAuthToken}` } : {}
-    try {
-      if (fcmToken && activeAuthToken) {
-        await apiRequest('/fcm-tokens/remove', {
-          method: 'DELETE',
-          body: { token: fcmToken, platform: 'web' },
-          headers: authHeaders,
-        })
-      }
-      await apiRequest('/auth/logout', { method: 'POST', headers: authHeaders })
-    } catch (e) {
-      // Ignore network errors on logout
-    }
+    await serverCleanup
   }, [dispatch, token])
 
   const applySession = useCallback(

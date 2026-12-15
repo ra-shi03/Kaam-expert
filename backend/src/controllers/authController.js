@@ -2,7 +2,7 @@ import bcrypt from 'bcryptjs'
 import { User } from '../models/User.js'
 import { USER_ROLES } from '../constants/roles.js'
 import { createOtpChallenge, validateOtpChallenge, deleteOtpChallengeDoc } from '../services/otpService.js'
-import { signAccessToken } from '../services/tokenService.js'
+import { revokeAccessToken, signAccessToken } from '../services/tokenService.js'
 import { asyncHandler } from '../utils/asyncHandler.js'
 import { HTTP_STATUS, sendError, sendSuccess } from '../utils/apiResponse.js'
 import { populateLabourCategories } from '../utils/populateLabourCategories.js'
@@ -285,7 +285,10 @@ export const getMe = asyncHandler(async (req, res) => {
 
 /** POST /auth/logout */
 export const logout = asyncHandler(async (req, res) => {
-  // Currently JWT is stateless, so we just return success.
-  // In the future, we could invalidate the token here (e.g., blocklist).
+  // Revoke the presented token so a device that failed to clear its local storage can't resume the session.
+  const header = req.headers.authorization
+  if (header?.startsWith('Bearer ')) {
+    await revokeAccessToken(header.slice(7)).catch((e) => console.error('[logout] revoke failed', e.message))
+  }
   return sendSuccess(res, { message: 'Logged out successfully' })
 })

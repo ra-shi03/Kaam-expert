@@ -1,4 +1,4 @@
-import { verifyAccessToken } from '../services/tokenService.js'
+import { isAccessTokenRevoked, verifyAccessToken } from '../services/tokenService.js'
 import { User } from '../models/User.js'
 import { asyncHandler } from '../utils/asyncHandler.js'
 import { HTTP_STATUS, sendError } from '../utils/apiResponse.js'
@@ -20,6 +20,14 @@ export const protect = asyncHandler(async (req, res, next) => {
   } catch {
     return sendError(res, {
       message: 'Invalid or expired token',
+      statusCode: HTTP_STATUS.UNAUTHORIZED,
+      code: 'INVALID_TOKEN',
+    })
+  }
+
+  if (await isAccessTokenRevoked(token)) {
+    return sendError(res, {
+      message: 'Session ended. Please sign in again.',
       statusCode: HTTP_STATUS.UNAUTHORIZED,
       code: 'INVALID_TOKEN',
     })

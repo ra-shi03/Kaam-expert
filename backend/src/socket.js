@@ -3,6 +3,7 @@ import jwt from 'jsonwebtoken'
 import { User } from './models/User.js'
 import { USER_ROLES } from './constants/roles.js'
 import { corsOptions } from './config/cors.js'
+import { isAccessTokenRevoked } from './services/tokenService.js'
 
 let io
 
@@ -21,6 +22,7 @@ export const initSocket = (httpServer) => {
       if (!token) return next(new Error('Authentication error: Token missing'))
 
       const decoded = jwt.verify(token, process.env.JWT_SECRET)
+      if (await isAccessTokenRevoked(token)) return next(new Error('Authentication error: Session ended'))
       const user = await User.findById(decoded.sub)
       
       if (!user) return next(new Error('Authentication error: User not found'))
