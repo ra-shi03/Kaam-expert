@@ -71,7 +71,8 @@ export function PullToRefresh() {
     const onEnd = () => {
       if (startY.current == null) return
       startY.current = null
-      if (pullRef.current >= TRIGGER_PX) {
+      // Without internet a reload would only lose what is on screen
+      if (pullRef.current >= TRIGGER_PX && navigator.onLine) {
         setRefreshing(true)
         setPull(TRIGGER_PX)
         // Let other screens refresh themselves if they listen; then reload so every page shows fresh data

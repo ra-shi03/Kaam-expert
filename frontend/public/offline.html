@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>KaamExpert</title>
+<style>
+  body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px;box-sizing:border-box;background:#f8fafc;font-family:system-ui,-apple-system,sans-serif;text-align:center;color:#0f172a}
+  h1{font-size:20px;margin:16px 0 8px}
+  p{margin:0 auto;max-width:300px;font-size:14px;line-height:1.5;color:#475569}
+  .dot{width:72px;height:72px;margin:0 auto;border-radius:50%;background:#fef3c7;display:flex;align-items:center;justify-content:center;font-size:34px}
+  button{margin-top:20px;border:0;border-radius:12px;background:#002b5c;color:#fff;font-size:14px;font-weight:700;padding:13px 32px}
+</style>
+</head>
+<body>
+<main>
+  <div class="dot" aria-hidden="true">📶</div>
+  <h1>Weak or no internet</h1>
+  <p>Please check your mobile data or Wi-Fi. The app will open by itself when the connection is back.</p>
+  <button onclick="location.reload()">Try again</button>
+</main>
+<script>addEventListener('online', function () { location.reload() })</script>
+</body>
+</html>
