@@ -3,9 +3,9 @@ import {
   assertFolderAllowed,
   folderCatalogue,
 } from '../constants/uploadFolders.js'
-import { isLocalStorage } from '../config/uploadStorage.js'
-import { ensureCloudinary } from '../config/cloudinary.js'
+import { isCloudinaryConfigured } from '../config/cloudinary.js'
 import { uploadBufferToCloudinary } from '../services/cloudinaryService.js'
+import { getImageProvider } from '../services/imageStorageService.js'
 import { asyncHandler } from '../utils/asyncHandler.js'
 import { HTTP_STATUS, sendError, sendSuccess } from '../utils/apiResponse.js'
 
@@ -80,11 +80,7 @@ export const getUploadConfig = asyncHandler(async (req, res) => {
   const roleBlock = catalogue.byRole[roleKey] || { media: [], documents: [] }
   return sendSuccess(res, {
     data: {
-      cloudinaryConfigured: isLocalStorage() || Boolean(
-        process.env.CLOUDINARY_CLOUD_NAME &&
-          process.env.CLOUDINARY_API_KEY &&
-          process.env.CLOUDINARY_API_SECRET,
-      ),
+      cloudinaryConfigured: isCloudinaryConfigured() || (await getImageProvider()) === 'local',
       rootPrefix: catalogue.rootPrefix,
       mediaFolders: roleBlock.media,
       documentFolders: roleBlock.documents,
@@ -94,7 +90,6 @@ export const getUploadConfig = asyncHandler(async (req, res) => {
 
 /** POST /uploads/media — profile photos, category tiles, job posters, KYC video */
 export const uploadMedia = asyncHandler(async (req, res) => {
-  ensureCloudinary()
   if (!assertFilePresent(req, res)) return
 
   const folder = readFolder(req)
@@ -143,7 +138,6 @@ export const uploadMedia = asyncHandler(async (req, res) => {
 
 /** POST /uploads/document — Aadhaar, PAN, PDFs */
 export const uploadDocument = asyncHandler(async (req, res) => {
-  ensureCloudinary()
   if (!assertFilePresent(req, res)) return
 
   const folder = readFolder(req)

@@ -43,6 +43,19 @@ router.use(protect, restrictTo(USER_ROLES.ADMIN))
 
 router.get('/', settings.getSystemSettings)
 
+router.get('/upload-storage', settings.getUploadSettings)
+
+router.patch(
+  '/upload-storage',
+  [
+    body('imageUploadProvider')
+      .isIn(['local', 'cloudinary'])
+      .withMessage('imageUploadProvider must be "local" or "cloudinary"'),
+  ],
+  validateRequest,
+  settings.updateUploadSettings,
+)
+
 router.patch(
   '/platform-fees',
   [

@@ -1,25 +1,29 @@
+import path from 'path'
+
 /**
- * Where uploaded files go.
- *   UPLOAD_STORAGE=local      -> save on this server in UPLOAD_DIR (default /var/www/uploads)
- *   (anything else / unset)   -> Cloudinary (previous behaviour)
+ * Folder and public address for images saved on this server's disk.
+ * Whether an upload goes to disk or Cloudinary is decided in services/imageStorageService.js.
  *
- * UPLOAD_PUBLIC_URL is the public HTTPS prefix that maps to UPLOAD_DIR, e.g. https://yourdomain.com/uploads
+ *   UPLOAD_PUBLIC_URL  public HTTPS address that maps to the folder, e.g. https://api.yourdomain.com/uploads
+ *   UPLOAD_DIR         optional; default /var/www/uploads on a live server, ./uploads on a developer machine
+ *   UPLOAD_STORAGE     optional; "local" or "cloudinary" replaces the default until an admin picks one in Image Setting
  */
-export function isLocalStorage() {
-  return String(process.env.UPLOAD_STORAGE || '').toLowerCase() === 'local'
+export const isProduction = () => process.env.NODE_ENV === 'production'
+
+export function getStorageEnvDefault() {
+  const value = String(process.env.UPLOAD_STORAGE || '').trim().toLowerCase()
+  return value === 'local' || value === 'cloudinary' ? value : null
 }
 
 export function getUploadDir() {
-  return process.env.UPLOAD_DIR || '/var/www/uploads'
+  const onServer = isProduction() || getStorageEnvDefault() === 'local'
+  return path.resolve(process.env.UPLOAD_DIR || (onServer ? '/var/www/uploads' : 'uploads'))
 }
 
+/** Public base without a trailing slash, or '' when it is not usable (saved image links must be https). */
 export function getPublicUploadBase() {
   const base = String(process.env.UPLOAD_PUBLIC_URL || '').trim().replace(/\/+$/, '')
-  if (!base) {
-    const e = new Error('UPLOAD_PUBLIC_URL is not set (e.g. https://yourdomain.com/uploads)')
-    e.statusCode = 503
-    e.code = 'UPLOAD_PUBLIC_URL_MISSING'
-    throw e
-  }
-  return base
+  return /^https:\/\/[^/]+/i.test(base) ? base : ''
 }
+
+export const canStoreLocally = () => Boolean(getPublicUploadBase())

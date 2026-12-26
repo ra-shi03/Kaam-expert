@@ -5,6 +5,15 @@ export const adminSettingsApi = {
     return apiRequest('/admin/settings', { method: 'GET' })
   },
 
+  /** Where uploaded images are stored: { imageUploadProvider: 'local' | 'cloudinary', ... } */
+  getUploadSettings: () => {
+    return apiRequest('/admin/settings/upload-storage', { method: 'GET' })
+  },
+
+  updateUploadSettings: (imageUploadProvider) => {
+    return apiRequest('/admin/settings/upload-storage', { method: 'PATCH', body: { imageUploadProvider } })
+  },
+
   updateKycReviewMessage: (kycReviewMessage) => {
     return apiRequest('/admin/settings/kyc-review-message', { method: 'PATCH', body: { kycReviewMessage } })
   },

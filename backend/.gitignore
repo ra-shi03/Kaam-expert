@@ -140,3 +140,5 @@ temp_interactive_push.bat
 src/config/firebase-service-account.json
 src/config/firebase.js
 
+# Images saved locally (Image Setting)
+/uploads/

@@ -2,6 +2,7 @@ import { SystemSetting } from '../models/SystemSetting.js'
 import { asyncHandler } from '../utils/asyncHandler.js'
 import { HTTP_STATUS, sendError, sendSuccess } from '../utils/apiResponse.js'
 import { uploadBufferToCloudinary } from '../services/cloudinaryService.js'
+import { getUploadStatus, setImageProvider } from '../services/imageStorageService.js'
 import { getIo } from '../socket.js'
 
 function emitCashSettingsUpdated(settings) {
@@ -458,4 +459,29 @@ export const deleteDurationOption = asyncHandler(async (req, res) => {
     message: `Duration slot ${opt.label} deleted successfully`,
     data: { durationOptions: settings.durationOptions },
   })
+})
+
+// ─── Image Setting (where uploaded images are stored) ─────────────────────────
+
+export const getUploadSettings = asyncHandler(async (_req, res) => {
+  return sendSuccess(res, { data: await getUploadStatus() })
+})
+
+export const updateUploadSettings = asyncHandler(async (req, res) => {
+  const { imageUploadProvider } = req.body
+  const status = await getUploadStatus()
+  if (imageUploadProvider === 'cloudinary' && !status.cloudinaryConfigured) {
+    return sendError(res, {
+      message: 'Cloudinary is not configured on the server (missing CLOUDINARY_* values in .env)',
+      statusCode: HTTP_STATUS.BAD_REQUEST,
+    })
+  }
+  if (imageUploadProvider === 'local' && !status.localAvailable) {
+    return sendError(res, {
+      message: 'Set UPLOAD_PUBLIC_URL (an https address) in the server .env first',
+      statusCode: HTTP_STATUS.BAD_REQUEST,
+    })
+  }
+  await setImageProvider(imageUploadProvider, req.user._id)
+  return sendSuccess(res, { message: 'Image setting saved', data: await getUploadStatus() })
 })
