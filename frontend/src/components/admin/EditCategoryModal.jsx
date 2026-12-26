@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { motion } from 'framer-motion'
-import { X } from 'lucide-react'
+import { Trash2, X } from 'lucide-react'
 import { patchAdminLabourCategory } from '../../api/adminLabourCategoriesApi.js'
 import { ApiError } from '../../api/http.js'
 import { AppPrimaryButton } from '../app/AppPrimaryButton.jsx'
@@ -47,6 +47,7 @@ export function EditCategoryModal({ open, category, onClose, onSaved, busy, setB
       setError(err instanceof ApiError ? err.message : 'Upload failed')
     } finally {
       setUploadBusy(false)
+      e.target.value = '' // lets the same file be picked again after removing it
     }
   }
 
@@ -62,7 +63,7 @@ export function EditCategoryModal({ open, category, onClose, onSaved, busy, setB
       const payload = {
         name: name.trim(),
         subtitle: subtitle.trim(),
-        imageUrl: imageUrl.trim() || undefined,
+        imageUrl: imageUrl.trim(), // '' tells the API to remove the saved image
         sortOrder: Number(sortOrder),
         isActive
       }
@@ -161,9 +162,11 @@ export function EditCategoryModal({ open, category, onClose, onSaved, busy, setB
                       <button
                         type="button"
                         onClick={() => setImageUrl('')}
-                        className="text-[11px] font-bold text-rose-600"
+                        disabled={uploadBusy}
+                        className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-3 py-1.5 text-[11px] font-bold text-rose-600 hover:bg-rose-100 disabled:opacity-50"
                       >
-                        Clear
+                        <Trash2 className="h-3 w-3" />
+                        Remove image
                       </button>
                     )}
                   </div>
