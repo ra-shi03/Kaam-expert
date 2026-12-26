@@ -59,6 +59,7 @@ import { broadcastsApi } from '../../../api/broadcastsApi.js'
 import { withdrawalsApi } from '../../../api/withdrawalsApi.js'
 import { getPublicSettings } from '../../../api/adminSettingsApi.js'
 import { updateLabourSchedule } from '../../../api/userLabourApi.js'
+import { useSubscriptionRequired } from '../../../hooks/useSubscriptionRequired.js'
 import { readWalletState, subscribeWallet } from '../../../lib/labourWalletStorage.js'
 import {
   buildEarningsGlance,
@@ -136,6 +137,7 @@ function SafetyBannerIcon({ icon }) {
  * Worker home — attendance-first dashboard with jobs, earnings, site info, and safety.
  */
 export function LabourHomeScreen({ user }) {
+  const subscriptionRequired = useSubscriptionRequired()
   const reduce = useReducedMotion()
   const navigate = useNavigate()
   const { companyInfo } = useBranding()
@@ -891,7 +893,7 @@ export function LabourHomeScreen({ user }) {
         <section aria-label="Quick actions">
           <AppSectionHeader title="Quick actions" className="mb-2 px-0.5" />
           <div className="grid grid-cols-3 gap-x-2 gap-y-3 rounded-2xl border border-slate-200/80 bg-white px-2 py-3 shadow-sm">
-            {QUICK_ACTIONS.map((a) => (
+            {QUICK_ACTIONS.filter((a) => subscriptionRequired || a.to !== '/app/subscription').map((a) => (
               <Link
                 key={a.label}
                 to={a.to}
@@ -906,7 +908,8 @@ export function LabourHomeScreen({ user }) {
           </div>
         </section>
 
-        {/* Subscription Banner (Below Quick Actions with Home Theme) */}
+        {/* Subscription Banner (Below Quick Actions with Home Theme) — hidden when admin turns subscriptions off */}
+        {subscriptionRequired && (
         <motion.section
           initial={reduce ? false : { opacity: 0, y: 8 }}
           animate={{ opacity: 1, y: 0 }}
@@ -938,6 +941,7 @@ export function LabourHomeScreen({ user }) {
             </div>
           </Link>
         </motion.section>
+        )}
 
         {/* 5. Earnings breakdown */}
         <motion.section

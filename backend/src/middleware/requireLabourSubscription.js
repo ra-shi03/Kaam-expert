@@ -18,6 +18,10 @@ export const requireLabourSubscription = async (req, res, next) => {
   }
 
   const settings = await SystemSetting.findOne({ configKey: 'master_config' })
+  // Admin switched "Daily Subscriptions" off: no subscription (and no subscription time window) is needed
+  if (!settings?.isUserSubscriptionEnabled) {
+    return next()
+  }
   const startHour = settings?.subscriptionStartHour || 8
   const endHour = settings?.subscriptionEndHour || 20
 

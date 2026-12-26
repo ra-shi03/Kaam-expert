@@ -340,3 +340,9 @@ export const getActiveSubscriptionPlans = asyncHandler(async (req, res) => {
   const plans = await SubscriptionPlan.find({ isActive: true }).sort({ durationDays: 1 }).lean()
   return sendSuccess(res, { data: { plans } })
 })
+
+/** GET /user-subscriptions/status — is the daily-subscription feature switched on by the admin? */
+export const getSubscriptionStatus = asyncHandler(async (_req, res) => {
+  const settings = await SystemSetting.findOne({ configKey: 'master_config' }).select('isUserSubscriptionEnabled').lean()
+  return sendSuccess(res, { data: { enabled: Boolean(settings?.isUserSubscriptionEnabled) } })
+})

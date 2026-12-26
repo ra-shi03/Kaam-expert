@@ -1,6 +1,8 @@
 import { apiRequest } from './http'
 
 export const userSubscriptionApi = {
+  /** Is the daily-subscription feature switched on by the admin? */
+  getStatus: () => apiRequest('/user-subscriptions/status'),
   getPlans: () => apiRequest('/user-subscriptions/plans'),
 
   /** Check if labour has access to the marketplace (trial/subscription gate) */

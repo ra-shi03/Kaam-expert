@@ -1,3 +1,4 @@
+import { useSubscriptionRequired } from '../../hooks/useSubscriptionRequired.js'
 import { useEffect, useState } from 'react'
 import { withWebViewSafeCheckout } from '../../lib/razorpayWebView.js'
 import { motion, AnimatePresence } from 'framer-motion'
@@ -77,6 +78,11 @@ export function AppSubscriptionPage() {
   const [showSuccessPopup, setShowSuccessPopup] = useState(false)
   const navigate = useNavigate()
   const user = useSelector((s) => s.auth.user)
+  // Admin turned daily subscriptions off: workers don't need this page
+  const subscriptionRequired = useSubscriptionRequired()
+  useEffect(() => {
+    if (!subscriptionRequired) navigate('/app', { replace: true })
+  }, [subscriptionRequired, navigate])
 
   const trialEndsAt = user?.labourProfile?.trialEndsAt
   const trialStartedAt = user?.labourProfile?.trialStartedAt
