@@ -1304,6 +1304,7 @@ function AddServiceModal({ open, subcategories, activeZones = [], onClose, onSav
       setError(err instanceof ApiError ? err.message : 'Upload failed')
     } finally {
       setUploadBusy(false)
+      e.target.value = '' // lets the same file be picked again after removing it
     }
   }
 
@@ -1557,9 +1558,11 @@ function AddServiceModal({ open, subcategories, activeZones = [], onClose, onSav
                       <button
                         type="button"
                         onClick={() => setIconUrl('')}
-                        className="text-[11px] font-bold text-rose-600"
+                        disabled={uploadBusy}
+                        className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-3 py-1.5 text-[11px] font-bold text-rose-600 hover:bg-rose-100 disabled:opacity-50"
                       >
-                        Clear
+                        <Trash2 className="h-3 w-3" />
+                        Remove image
                       </button>
                     )}
                   </div>
@@ -1687,6 +1690,7 @@ function EditServiceModal({ open, service, subcategories, activeZones = [], onCl
       setError(err instanceof ApiError ? err.message : 'Upload failed')
     } finally {
       setUploadBusy(false)
+      e.target.value = '' // lets the same file be picked again after removing it
     }
   }
 
@@ -1750,7 +1754,7 @@ function EditServiceModal({ open, service, subcategories, activeZones = [], onCl
             isActive: dp.isActive !== false,
           })),
         images: Array.isArray(images) ? images.map(img => String(img).trim()).filter(Boolean) : [],
-        iconUrl: iconUrl.trim() || undefined,
+        iconUrl: iconUrl.trim(), // '' tells the API to remove the saved image
         isActive
       }
       await updateAdminLabourService(service._id, payload)
@@ -1940,9 +1944,11 @@ function EditServiceModal({ open, service, subcategories, activeZones = [], onCl
                       <button
                         type="button"
                         onClick={() => setIconUrl('')}
-                        className="text-[11px] font-bold text-rose-600"
+                        disabled={uploadBusy}
+                        className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-3 py-1.5 text-[11px] font-bold text-rose-600 hover:bg-rose-100 disabled:opacity-50"
                       >
-                        Clear
+                        <Trash2 className="h-3 w-3" />
+                        Remove image
                       </button>
                     )}
                   </div>
