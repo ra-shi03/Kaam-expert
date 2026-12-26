@@ -690,7 +690,7 @@ export function AdminLabourSubscriptionsPage() {
       showToast('Plan deleted successfully', 'success')
       fetchData()
     } catch (e) {
-      showToast('Failed to delete plan', 'error')
+      showToast(friendlyMessage(e, { fallback: 'Failed to delete plan' }), 'error')
     }
   }
 
@@ -1266,6 +1266,11 @@ export function AdminLabourSubscriptionsPage() {
       ) : activeTab === 'plans' ? (
         /* ─── Subscription Plans Grid ───────────────────────────────────── */
         <div className="space-y-4">
+          {plans.length === 0 ? (
+            <p className="rounded-2xl border border-dashed border-slate-300 bg-white p-8 text-center text-sm font-semibold text-slate-500">
+              No subscription plans yet. Use "Add Plan" to create one.
+            </p>
+          ) : null}
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {plans.map((plan) => (
               <GlassPanel key={plan._id} className="relative flex flex-col justify-between p-5 border border-slate-200/80 shadow-2xs hover:shadow-md transition-all">

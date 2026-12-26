@@ -405,17 +405,9 @@ export const getRefundHistory = asyncHandler(async (req, res) => {
 })
 
 export const getSubscriptionPlans = asyncHandler(async (req, res) => {
-  let plans = await SubscriptionPlan.find().sort({ durationDays: 1 }).lean()
-  
-  if (plans.length === 0) {
-    const defaultPlans = [
-      { name: '1 Week', durationDays: 7, price: 99, features: ['Access to all daily jobs', 'Priority support'] },
-      { name: '15 Days', durationDays: 15, price: 199, features: ['Access to all daily jobs', 'Priority support', 'Featured profile'] },
-      { name: '1 Month', durationDays: 30, price: 299, features: ['Access to all daily jobs', 'Priority support', 'Featured profile', 'Zero commission on first 5 jobs'] }
-    ]
-    await SubscriptionPlan.insertMany(defaultPlans)
-    plans = await SubscriptionPlan.find().sort({ durationDays: 1 }).lean()
-  }
+  // Plans are fully managed by admins. (This used to re-create default plans whenever the list was empty,
+  // which made a deleted plan come straight back.)
+  const plans = await SubscriptionPlan.find().sort({ durationDays: 1 }).lean()
 
   return sendSuccess(res, { data: { plans } })
 })
