@@ -14,10 +14,14 @@
  * Optional env:
  *   SMS_INDIA_HUB_ENTITY_ID        DLT principal entity id (PEId), if your account needs it
  *   SMS_INDIA_HUB_ROUTE            route id from the panel (default: 1)
+ *   SMS_INDIA_HUB_URL              base address of the Cloudflare Worker relay, for servers that
+ *                                  cannot reach SMS India Hub (default: https://cloud.smsindiahub.in)
  */
 
-const SEND_URL = 'https://cloud.smsindiahub.in/api/mt/SendSMS'
-const TIMEOUT_MS = 10_000
+const DEFAULT_BASE_URL = 'https://cloud.smsindiahub.in'
+const SEND_PATH = '/api/mt/SendSMS'
+// Longer than the relay's own 12s timeout, so its answer always arrives first
+const TIMEOUT_MS = 20_000
 
 function cfg() {
   return {
@@ -76,7 +80,7 @@ export async function sendOtpSms(phone10, code) {
     channel: 'Trans',
     DCS: '0',
     flashsms: '0',
-    number: `91${phone10}`,
+    number: `91${String(phone10).replace(/\D/g, '').slice(-10)}`,
     text: buildOtpMessage(c.message, code),
     route: c.route,
     DLTTemplateId: c.templateId,
@@ -85,15 +89,17 @@ export async function sendOtpSms(phone10, code) {
 
   let body
   try {
-    const res = await fetch(`${SEND_URL}?${params}`, { signal: AbortSignal.timeout(TIMEOUT_MS) })
+    const url = new URL(SEND_PATH, process.env.SMS_INDIA_HUB_URL?.trim() || DEFAULT_BASE_URL)
+    url.search = params.toString()
+    const res = await fetch(url, { signal: AbortSignal.timeout(TIMEOUT_MS) })
     body = await res.json().catch(() => null)
     if (!res.ok) throw new Error(`HTTP ${res.status}`)
   } catch (e) {
     throw smsError(`SMS gateway unreachable: ${e.message}`)
   }
 
-  // Success is ErrorCode "000" ("0" on some endpoints)
-  if (!body || Number(body.ErrorCode) !== 0) {
+  // Success is ErrorCode "000" ("0" on some endpoints); a missing or empty code is a failure
+  if (!/^0+$/.test(String(body?.ErrorCode ?? ''))) {
     throw smsError(`SMS gateway rejected: ${body?.ErrorCode} ${body?.ErrorMessage || 'unknown error'}`)
   }
   return { jobId: body.JobId }

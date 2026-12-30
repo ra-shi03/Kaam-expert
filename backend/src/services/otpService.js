@@ -74,7 +74,7 @@ export async function createOtpChallenge(phone, purpose, { role } = {}) {
       await sendOtpSms(phone, plain)
     } catch (e) {
       await created.deleteOne().catch(() => {})
-      console.error(`[OTP] SMS send failed for phone=${phone}: ${e.message}`)
+      console.error(`[OTP] SMS send failed for phone=******${String(phone).slice(-4)}: ${e.message}`)
       const err = new Error('Could not send OTP SMS. Please try again in a moment.')
       err.statusCode = 502
       err.code = 'SMS_SEND_FAILED'
